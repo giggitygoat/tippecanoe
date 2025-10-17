@@ -300,7 +300,7 @@ struct json_pull *json_begin_map(char *map, long long len) {
 	struct jsonmap *jm = new jsonmap;
 	if (jm == NULL) {
 		perror("Out of memory");
-		exit(EXIT_MEMORY);
+		throw parseError(EXIT_MEMORY);
 	}
 
 	jm->map = map;

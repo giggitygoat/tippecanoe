@@ -188,4 +188,6 @@ void parse_json(json_feature_action *jfa, json_pull *jp) {
 
 		/* XXX check for any non-features in the outer object */
 	}
+
+
 }

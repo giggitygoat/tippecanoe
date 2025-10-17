@@ -197,7 +197,7 @@ bool find_common_edges(std::vector<std::shared_ptr<serial_feature>> &features, i
 
 								if (e1.first == e1.second || e2.first == e2.second) {
 									fprintf(stderr, "Internal error: polygon edge lookup failed for %lld,%lld to %lld,%lld or %lld,%lld to %lld,%lld\n", (long long) left[0].x, (long long) left[0].y, (long long) left[1].x, (long long) left[1].y, (long long) right[0].x, (long long) right[0].y, (long long) right[1].x, (long long) right[1].y);
-									exit(EXIT_IMPOSSIBLE);
+									throw parseError(EXIT_IMPOSSIBLE);
 								}
 
 								if (!edges_same(e1, e2)) {
@@ -274,7 +274,7 @@ bool find_common_edges(std::vector<std::shared_ptr<serial_feature>> &features, i
 
 							if (tmp.size() != l - k) {
 								fprintf(stderr, "internal error shifting ring\n");
-								exit(EXIT_IMPOSSIBLE);
+								throw parseError(EXIT_IMPOSSIBLE);
 							}
 
 							for (size_t m = 0; m < tmp.size(); m++) {
@@ -294,7 +294,7 @@ bool find_common_edges(std::vector<std::shared_ptr<serial_feature>> &features, i
 						for (size_t m = k; m < l; m++) {
 							if (!g[m].necessary) {
 								fprintf(stderr, "internal error in arc building\n");
-								exit(EXIT_IMPOSSIBLE);
+								throw parseError(EXIT_IMPOSSIBLE);
 							}
 
 							drawvec arc;

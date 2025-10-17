@@ -118,7 +118,7 @@ bool mvt_tile::decode(const std::string &message, bool &was_compressed) {
 	if (is_compressed(message)) {
 		std::string uncompressed;
 		if (decompress(message, uncompressed) == 0) {
-			exit(EXIT_MVT);
+			throw parseError(EXIT_MVT);
 		}
 		src = uncompressed;
 		was_compressed = true;
@@ -369,10 +369,10 @@ std::string mvt_tile::encode() {
 				break;
 			case mvt_null:
 				fprintf(stderr, "Internal error: trying to write null attribute to tile\n");
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			default:
 				fprintf(stderr, "Internal error: trying to write undefined attribute type to tile\n");
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			}
 
 			std::shared_ptr<sorted_value> sv = std::make_shared<sorted_value>();
@@ -451,7 +451,7 @@ std::string mvt_tile::encode() {
 
 					if (dx < INT_MIN || dx > INT_MAX || dy < INT_MIN || dy > INT_MAX) {
 						fprintf(stderr, "Internal error: Geometry delta is too big: %lld,%lld\n", dx, dy);
-						exit(EXIT_IMPOSSIBLE);
+						throw parseError(EXIT_IMPOSSIBLE);
 					}
 
 					geometry.push_back(protozero::encode_zigzag32(dx));
@@ -464,7 +464,7 @@ std::string mvt_tile::encode() {
 					length++;
 				} else {
 					fprintf(stderr, "\nInternal error: corrupted geometry\n");
-					exit(EXIT_IMPOSSIBLE);
+					throw parseError(EXIT_IMPOSSIBLE);
 				}
 			}
 
@@ -514,7 +514,7 @@ bool mvt_value::operator<(const mvt_value &o) const {
 
 		default:
 			fprintf(stderr, "mvt_value::operator<<: can't happen\n");
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 
@@ -550,7 +550,7 @@ bool mvt_value::operator==(const mvt_value &o) const {
 
 		default:
 			fprintf(stderr, "mvt_value::operator==: can't happen\n");
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 
@@ -813,7 +813,7 @@ serial_val mvt_value_to_serial_val(mvt_value const &v) {
 		break;
 	default:
 		fprintf(stderr, "unhandled mvt_type %d\n", v.type);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	return sv;
@@ -840,7 +840,7 @@ long long mvt_value_to_long_long(mvt_value const &v) {
 		return 0;
 	default:
 		fprintf(stderr, "unhandled mvt_type %d\n", v.type);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 }
 
@@ -865,7 +865,7 @@ double mvt_value_to_double(mvt_value const &v) {
 		return 0;
 	default:
 		fprintf(stderr, "unhandled mvt_type %d\n", v.type);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 }
 

@@ -214,7 +214,7 @@ void set_projection_or_exit(const char *optarg) {
 	}
 	if (p->name == NULL) {
 		fprintf(stderr, "Unknown projection (-s): %s\n", optarg);
-		exit(EXIT_ARGS);
+		throw parseError(EXIT_ARGS);
 	}
 }
 

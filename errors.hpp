@@ -1,3 +1,9 @@
+#ifndef ERRORS_HPP
+#define ERRORS_HPP
+
+#include <stdexcept>
+#include <string>
+
 #define EXIT_INCOMPLETE 100
 #define EXIT_ARGS 101
 #define EXIT_CLOSE 102
@@ -21,3 +27,9 @@
 #define EXIT_WRITE 120
 
 // avoid 124, 125, 126, 127, 137, which are used by GNU timeout
+
+inline std::runtime_error parseError(int code) {
+    return std::runtime_error("Tippecanoe error with code " + std::to_string(code));
+}
+
+#endif

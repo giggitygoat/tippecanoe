@@ -31,33 +31,33 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 
 	if (sqlite3_open(dbname, &outdb) != SQLITE_OK) {
 		fprintf(stderr, "%s: %s: %s\n", argv[0], dbname, sqlite3_errmsg(outdb));
-		exit(EXIT_OPEN);
+		throw parseError(EXIT_OPEN);
 	}
 
 	char *err = NULL;
 	if (sqlite3_exec(outdb, "PRAGMA synchronous=0", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: async: %s\n", argv[0], err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_exec(outdb, "PRAGMA locking_mode=EXCLUSIVE", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: async: %s\n", argv[0], err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_exec(outdb, "PRAGMA journal_mode=DELETE", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: async: %s\n", argv[0], err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_exec(outdb, "CREATE TABLE metadata (name text, value text);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: Tileset \"%s\" already exists. You can use --force if you want to delete the old tileset.\n", argv[0], dbname);
 		fprintf(stderr, "%s: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 	if (sqlite3_exec(outdb, "create unique index name on metadata (name);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: index metadata: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 
@@ -65,13 +65,13 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 	if (sqlite3_exec(outdb, "CREATE TABLE map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id TEXT);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create map table: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 	if (sqlite3_exec(outdb, "CREATE UNIQUE INDEX map_index ON map (zoom_level, tile_column, tile_row);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create map index: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 
@@ -79,13 +79,13 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 	if (sqlite3_exec(outdb, "CREATE TABLE images (zoom_level integer, tile_data blob, tile_id text);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create images table: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 	if (sqlite3_exec(outdb, "CREATE UNIQUE INDEX images_id ON images (zoom_level, tile_id);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create images index: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 
@@ -94,7 +94,7 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 	if (sqlite3_exec(outdb, "CREATE VIEW tiles AS SELECT map.zoom_level AS zoom_level, map.tile_column AS tile_column, map.tile_row AS tile_row, images.tile_data AS tile_data FROM map JOIN images ON images.tile_id = map.tile_id and images.zoom_level = map.zoom_level;", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create tiles view: %s\n", argv[0], err);
 		if (!forcetable) {
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 
@@ -110,7 +110,7 @@ void mbtiles_write_tile(sqlite3 *outdb, int z, int tx, int ty, const char *data,
 	const char *images = "replace into images (zoom_level, tile_id, tile_data) values (?, ?, ?)";
 	if (sqlite3_prepare_v2(outdb, images, -1, &stmt, NULL) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 images prep failed\n");
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	sqlite3_bind_int(stmt, 1, z);
@@ -119,17 +119,17 @@ void mbtiles_write_tile(sqlite3 *outdb, int z, int tx, int ty, const char *data,
 
 	if (sqlite3_step(stmt) != SQLITE_DONE) {
 		fprintf(stderr, "sqlite3 images insert failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_finalize(stmt) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 images finalize failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	const char *map = "insert into map (zoom_level, tile_column, tile_row, tile_id) values (?, ?, ?, ?)";
 	if (sqlite3_prepare_v2(outdb, map, -1, &stmt, NULL) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 map prep failed\n");
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	sqlite3_bind_int(stmt, 1, z);
@@ -139,11 +139,11 @@ void mbtiles_write_tile(sqlite3 *outdb, int z, int tx, int ty, const char *data,
 
 	if (sqlite3_step(stmt) != SQLITE_DONE) {
 		fprintf(stderr, "sqlite3 map insert failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_finalize(stmt) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 finalize failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 }
 
@@ -153,33 +153,33 @@ void mbtiles_erase_zoom(sqlite3 *outdb, int z) {
 	const char *query = "delete from map where zoom_level = ?";
 	if (sqlite3_prepare_v2(outdb, query, -1, &stmt, NULL) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 delete map prep failed\n");
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	sqlite3_bind_int(stmt, 1, z);
 	if (sqlite3_step(stmt) != SQLITE_DONE) {
 		fprintf(stderr, "sqlite3 delete map failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_finalize(stmt) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 delete map finalize failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	query = "delete from images where zoom_level = ?";
 	if (sqlite3_prepare_v2(outdb, query, -1, &stmt, NULL) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 delete images prep failed\n");
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	sqlite3_bind_int(stmt, 1, z);
 	if (sqlite3_step(stmt) != SQLITE_DONE) {
 		fprintf(stderr, "sqlite3 delete images failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_finalize(stmt) != SQLITE_OK) {
 		fprintf(stderr, "sqlite3 delete images finalize failed: %s\n", sqlite3_errmsg(outdb));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 }
 
@@ -472,7 +472,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set name in metadata: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -481,7 +481,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set description in metadata: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -490,7 +490,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set version : %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -499,7 +499,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set minzoom: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -508,7 +508,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set maxzoom: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -517,7 +517,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set center: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -526,7 +526,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set bounds: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -535,7 +535,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set bounds: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -544,7 +544,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set type: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -554,7 +554,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 		if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 			fprintf(stderr, "set attribution: %s\n", err);
 			if (!forcetable) {
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 		}
 		sqlite3_free(sql);
@@ -564,7 +564,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set format: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -573,7 +573,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set generator: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -582,7 +582,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 	if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "set commandline: %s\n", err);
 		if (!forcetable) {
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 	}
 	sqlite3_free(sql);
@@ -592,7 +592,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 		if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 			fprintf(stderr, "set strategies: %s\n", err);
 			if (!forcetable) {
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 		}
 		sqlite3_free(sql);
@@ -603,7 +603,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 		if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 			fprintf(stderr, "set decisions: %s\n", err);
 			if (!forcetable) {
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 		}
 		sqlite3_free(sql);
@@ -643,7 +643,7 @@ void mbtiles_write_metadata(sqlite3 *db, const metadata &m, bool forcetable) {
 		if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
 			fprintf(stderr, "set json: %s\n", err);
 			if (!forcetable) {
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 		}
 		sqlite3_free(sql);
@@ -822,11 +822,11 @@ void mbtiles_close(sqlite3 *outdb, const char *pgm) {
 
 	if (sqlite3_exec(outdb, "ANALYZE;", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: ANALYZE failed: %s\n", pgm, err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_close(outdb) != SQLITE_OK) {
 		fprintf(stderr, "%s: could not close database: %s\n", pgm, sqlite3_errmsg(outdb));
-		exit(EXIT_CLOSE);
+		throw parseError(EXIT_CLOSE);
 	}
 }
 
@@ -859,7 +859,7 @@ std::map<std::string, layermap_entry> merge_layermaps(std::vector<std::map<std::
 			auto out_entry = out.find(layername);
 			if (out_entry == out.end()) {
 				fprintf(stderr, "Internal error merging layers\n");
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			}
 
 			for (auto ts = map->second.tilestats.begin(); ts != map->second.tilestats.end(); ++ts) {
@@ -924,7 +924,7 @@ void add_to_tilestats(std::map<std::string, tilestat> &tilestats, std::string co
 
 	if (tsa == tilestats.end()) {
 		fprintf(stderr, "Can't happen (tilestats)\n");
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	if (val.type == mvt_double) {

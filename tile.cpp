@@ -1030,7 +1030,7 @@ static bool skip_next_feature(decompressor *geoms, std::atomic<long long> *geomp
 
 	if (geoms->deserialize_long_long(&len, geompos_in) == 0) {
 		fprintf(stderr, "Unexpected physical EOF in feature stream\n");
-		exit(EXIT_READ);
+		throw parseError(EXIT_READ);
 	}
 	if (len <= 0) {
 		if (compressed) {
@@ -1045,7 +1045,7 @@ static bool skip_next_feature(decompressor *geoms, std::atomic<long long> *geomp
 	size_t n = geoms->fread((void *) s.c_str(), sizeof(char), s.size(), geompos_in);
 	if (n != s.size()) {
 		fprintf(stderr, "Short read (%zu for %zu) from geometry\n", n, s.size());
-		exit(EXIT_READ);
+		throw parseError(EXIT_READ);
 	}
 
 	return true;
@@ -1068,7 +1068,7 @@ static serial_feature next_feature(decompressor *geoms, std::atomic<long long> *
 
 		if (geoms->deserialize_long_long(&len, geompos_in) == 0) {
 			fprintf(stderr, "Unexpected physical EOF in feature stream\n");
-			exit(EXIT_READ);
+			throw parseError(EXIT_READ);
 		}
 		if (len <= 0) {
 			if (compressed) {
@@ -1084,7 +1084,7 @@ static serial_feature next_feature(decompressor *geoms, std::atomic<long long> *
 		size_t n = geoms->fread((void *) s.c_str(), sizeof(char), s.size(), geompos_in);
 		if (n != s.size()) {
 			fprintf(stderr, "Short read (%zu for %zu) from geometry\n", n, s.size());
-			exit(EXIT_READ);
+			throw parseError(EXIT_READ);
 		}
 
 		sf = deserialize_feature(s, z, tx, ty, initial_x, initial_y);
@@ -1368,7 +1368,7 @@ void *run_prefilter(void *v) {
 			}
 		} else {
 			perror("fclose output to prefilter");
-			exit(EXIT_CLOSE);
+			throw parseError(EXIT_CLOSE);
 		}
 	}
 	return NULL;
@@ -1392,7 +1392,7 @@ void add_tilestats(std::string const &layername, int z, std::vector<std::map<std
 	auto ts = layermap.find(layername);
 	if (ts == layermap.end()) {
 		fprintf(stderr, "Internal error: layer %s not found\n", layername.c_str());
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	add_to_tilestats(ts->second.tilestats, key, val);
@@ -1611,11 +1611,11 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 	int max_zoom_increment = std::log(child_shards) / std::log(4);
 	if (child_shards < 4 || max_zoom_increment < 1) {
 		fprintf(stderr, "Internal error: %d shards, max zoom increment %d\n", child_shards, max_zoom_increment);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 	if ((((child_shards - 1) << 1) & child_shards) != child_shards) {
 		fprintf(stderr, "Internal error: %d shards not a power of 2\n", child_shards);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	int nextzoom = z + 1;
@@ -1715,7 +1715,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 			if (fseek(geoms->fp, og, SEEK_SET) != 0) {
 				perror("fseek geom");
-				exit(EXIT_SEEK);
+				throw parseError(EXIT_SEEK);
 			}
 
 			*geompos_in = og;
@@ -1741,7 +1741,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			prefilter_fp = fdopen(prefilter_write, "w");
 			if (prefilter_fp == NULL) {
 				perror("freopen prefilter");
-				exit(EXIT_OPEN);
+				throw parseError(EXIT_OPEN);
 			}
 
 			rpa.geoms = geoms;
@@ -1782,13 +1782,13 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			// this does need to be a real thread, so we can pipe both to and from it
 			if (pthread_create(&prefilter_writer, NULL, run_prefilter, &rpa) != 0) {
 				perror("pthread_create (prefilter writer)");
-				exit(EXIT_PTHREAD);
+				throw parseError(EXIT_PTHREAD);
 			}
 
 			prefilter_read_fp = fdopen(prefilter_read, "r");
 			if (prefilter_read_fp == NULL) {
 				perror("fdopen prefilter output");
-				exit(EXIT_OPEN);
+				throw parseError(EXIT_OPEN);
 			}
 			prefilter_jp = json_begin_file(prefilter_read_fp);
 		}
@@ -2212,13 +2212,13 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			json_end(prefilter_jp);
 			if (fclose(prefilter_read_fp) != 0) {
 				perror("close output from prefilter");
-				exit(EXIT_CLOSE);
+				throw parseError(EXIT_CLOSE);
 			}
 			while (1) {
 				int stat_loc;
 				if (waitpid(prefilter_pid, &stat_loc, 0) < 0) {
 					perror("waitpid for prefilter\n");
-					exit(EXIT_PTHREAD);
+					throw parseError(EXIT_PTHREAD);
 				}
 				if (WIFEXITED(stat_loc) || WIFSIGNALED(stat_loc)) {
 					break;
@@ -2227,7 +2227,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			void *ret;
 			if (pthread_join(prefilter_writer, &ret) != 0) {
 				perror("pthread_join prefilter writer");
-				exit(EXIT_PTHREAD);
+				throw parseError(EXIT_PTHREAD);
 			}
 		}
 
@@ -2248,7 +2248,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 					fflush(geomfile[j]->fp);
 					if (pwrite(fileno(geomfile[j]->fp), &estimated_complexity_out, sizeof(estimated_complexity_out), start_geompos[j]) != sizeof(estimated_complexity_out)) {
 						perror("pwrite complexity");
-						exit(EXIT_WRITE);
+						throw parseError(EXIT_WRITE);
 					}
 				}
 			}
@@ -2378,7 +2378,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 					if (tasks > 1) {
 						if (thread_create(&pthreads[i], NULL, simplification_worker, &args[i]) != 0) {
 							perror("pthread_create");
-							exit(EXIT_PTHREAD);
+							throw parseError(EXIT_PTHREAD);
 						}
 					} else {
 						simplification_worker(&args[i]);
@@ -2666,7 +2666,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature gap threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else if (additional[A_DROP_SMALLEST_AS_NEEDED] || additional[A_COALESCE_SMALLEST_AS_NEEDED]) {
 					minextent_fraction = minextent_fraction * adjusted_max_tile_features / adjusted_feature_count * 0.75;
@@ -2690,7 +2690,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature area threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else if (feature_count > layers.size() && (additional[A_DROP_FRACTION_AS_NEEDED] || additional[A_COALESCE_FRACTION_AS_NEEDED] || prevent[P_DYNAMIC_DROP])) {
 					// The 95% is a guess to avoid too many retries
@@ -2719,7 +2719,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature count threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else {
 					fprintf(stderr, "Try using --drop-fraction-as-needed or --drop-densest-as-needed.\n");
@@ -2803,7 +2803,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature gap threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else if (additional[A_DROP_SMALLEST_AS_NEEDED] || additional[A_COALESCE_SMALLEST_AS_NEEDED]) {
 					minextent_fraction = minextent_fraction * adjusted_max_tile_size / adjusted_tile_size * 0.75;
@@ -2827,7 +2827,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature area threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else if (feature_count > layers.size() && (additional[A_DROP_FRACTION_AS_NEEDED] || additional[A_COALESCE_FRACTION_AS_NEEDED] || prevent[P_DYNAMIC_DROP])) {
 					mindrop_sequence_fraction = mindrop_sequence_fraction * adjusted_max_tile_size / adjusted_tile_size * 0.75;
@@ -2853,7 +2853,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 						continue;
 					} else {
 						fprintf(stderr, "Can't increase feature count threshold further\n");
-						exit(EXIT_INCOMPLETE);
+						throw parseError(EXIT_INCOMPLETE);
 					}
 				} else {
 					detail_reduced++;
@@ -2861,12 +2861,12 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 			} else {
 				if (pthread_mutex_lock(&db_lock) != 0) {
 					perror("pthread_mutex_lock");
-					exit(EXIT_PTHREAD);
+					throw parseError(EXIT_PTHREAD);
 				}
 
 				if (skipped > 0 || too_many_bytes || too_many_features) {
 					fprintf(stderr, "Can't happen: writing tile even though we skipped\n");
-					exit(EXIT_IMPOSSIBLE);
+					throw parseError(EXIT_IMPOSSIBLE);
 				}
 
 				if (outdb != NULL) {
@@ -2877,7 +2877,7 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 				if (pthread_mutex_unlock(&db_lock) != 0) {
 					perror("pthread_mutex_unlock");
-					exit(EXIT_PTHREAD);
+					throw parseError(EXIT_PTHREAD);
 				}
 
 				if (trying_to_stop_early && line_detail == first_detail) {
@@ -2910,7 +2910,7 @@ void *run_thread(void *vargs) {
 
 		if (pthread_mutex_lock(&task_lock) != 0) {
 			perror("pthread_mutex_lock");
-			exit(EXIT_PTHREAD);
+			throw parseError(EXIT_PTHREAD);
 		}
 
 		struct task *task;
@@ -2923,7 +2923,7 @@ void *run_thread(void *vargs) {
 
 		if (pthread_mutex_unlock(&task_lock) != 0) {
 			perror("pthread_mutex_unlock");
-			exit(EXIT_PTHREAD);
+			throw parseError(EXIT_PTHREAD);
 		}
 
 		if (done) {
@@ -2953,7 +2953,7 @@ void *run_thread(void *vargs) {
 		FILE *geom = fdopen(arg->geomfd[j], "rb");
 		if (geom == NULL) {
 			perror("open geom");
-			exit(EXIT_OPEN);
+			throw parseError(EXIT_OPEN);
 		}
 
 		decompressor dc(geom);
@@ -2981,7 +2981,7 @@ void *run_thread(void *vargs) {
 // currently broken because also requires tracking nextzoom when skipping zooms
 if (z != arg->zoom) {
 fprintf(stderr, "Expected zoom %d, found zoom %d\n", arg->zoom, z);
-exit(EXIT_IMPOSSIBLE);
+throw parseError(EXIT_IMPOSSIBLE);
 }
 #endif
 
@@ -3002,7 +3002,7 @@ exit(EXIT_IMPOSSIBLE);
 
 			if (pthread_mutex_lock(&var_lock) != 0) {
 				perror("pthread_mutex_lock");
-				exit(EXIT_PTHREAD);
+				throw parseError(EXIT_PTHREAD);
 			}
 
 			if (z == arg->maxzoom) {
@@ -3027,7 +3027,7 @@ exit(EXIT_IMPOSSIBLE);
 
 			if (pthread_mutex_unlock(&var_lock) != 0) {
 				perror("pthread_mutex_unlock");
-				exit(EXIT_PTHREAD);
+				throw parseError(EXIT_PTHREAD);
 			}
 
 			if (len < 0) {
@@ -3044,18 +3044,18 @@ exit(EXIT_IMPOSSIBLE);
 			int newfd = dup(arg->geomfd[j]);
 			if (newfd < 0) {
 				perror("dup geometry");
-				exit(EXIT_OPEN);
+				throw parseError(EXIT_OPEN);
 			}
 			if (lseek(newfd, 0, SEEK_SET) < 0) {
 				perror("lseek geometry");
-				exit(EXIT_SEEK);
+				throw parseError(EXIT_SEEK);
 			}
 			arg->geomfd[j] = newfd;
 		}
 
 		if (fclose(geom) != 0) {
 			perror("close geom");
-			exit(EXIT_CLOSE);
+			throw parseError(EXIT_CLOSE);
 		}
 	}
 
@@ -3106,12 +3106,12 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 			// printf("%s\n", geomname);
 			if (subfd[j] < 0) {
 				perror(geomname);
-				exit(EXIT_OPEN);
+				throw parseError(EXIT_OPEN);
 			}
 			FILE *fp = fopen_oflag(geomname, "wb", O_WRONLY | O_CLOEXEC);
 			if (fp == NULL) {
 				perror(geomname);
-				exit(EXIT_OPEN);
+				throw parseError(EXIT_OPEN);
 			}
 			compressors[j] = compressor(fp);
 			sub[j] = &compressors[j];
@@ -3263,7 +3263,7 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 
 				if (thread_create(&pthreads[thread], NULL, run_thread, &args[thread]) != 0) {
 					perror("pthread_create");
-					exit(EXIT_PTHREAD);
+					throw parseError(EXIT_PTHREAD);
 				}
 			}
 
@@ -3353,18 +3353,18 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 			if (geomfd[j] >= 0) {
 				if (close(geomfd[j]) != 0) {
 					perror("close geom");
-					exit(EXIT_CLOSE);
+					throw parseError(EXIT_CLOSE);
 				}
 			}
 			if (sub[j]->fclose() != 0) {
 				perror("close subfile");
-				exit(EXIT_CLOSE);
+				throw parseError(EXIT_CLOSE);
 			}
 
 			struct stat geomst;
 			if (fstat(subfd[j], &geomst) != 0) {
 				perror("stat geom\n");
-				exit(EXIT_STAT);
+				throw parseError(EXIT_STAT);
 			}
 
 			geomfd[j] = subfd[j];
@@ -3385,7 +3385,7 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 		if (geomfd[j] >= 0) {
 			if (close(geomfd[j]) != 0) {
 				perror("close geom");
-				exit(EXIT_CLOSE);
+				throw parseError(EXIT_CLOSE);
 			}
 		}
 	}

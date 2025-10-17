@@ -29,7 +29,7 @@ size_t calc_memsize() {
 	size_t len = sizeof(int64_t);
 	if (sysctlbyname("hw.memsize", &hw_memsize, &len, NULL, 0) < 0) {
 		perror("sysctl hw.memsize");
-		exit(EXIT_MEMORY);
+		throw parseError(EXIT_MEMORY);
 	}
 	mem = hw_memsize;
 #else
@@ -37,7 +37,7 @@ size_t calc_memsize() {
 	long long pages = sysconf(_SC_PHYS_PAGES);
 	if (pages < 0 || pagesize < 0) {
 		perror("sysconf _SC_PAGESIZE or _SC_PHYS_PAGES");
-		exit(EXIT_MEMORY);
+		throw parseError(EXIT_MEMORY);
 	}
 
 	mem = (long long) pages * pagesize;
@@ -50,7 +50,7 @@ size_t get_max_open_files() {
 	struct rlimit rl;
 	if (getrlimit(RLIMIT_NOFILE, &rl) != 0) {
 		perror("getrlimit");
-		exit(EXIT_PTHREAD);
+		throw parseError(EXIT_PTHREAD);
 	}
 	return rl.rlim_cur;
 }

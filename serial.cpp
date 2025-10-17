@@ -36,7 +36,7 @@ size_t fwrite_check(const void *ptr, size_t size, size_t nitems, FILE *stream, s
 	size_t w = fwrite(ptr, size, nitems, stream);
 	if (w != nitems) {
 		fprintf(stderr, "%s: Write to temporary file failed: %s\n", fname, strerror(errno));
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 	*fpos += size * nitems;
 	return w;
@@ -295,7 +295,7 @@ serial_feature deserialize_feature(std::string const &geoms, unsigned z, unsigne
 
 	if (cp != geoms.c_str() + geoms.size()) {
 		fprintf(stderr, "wrong length decoding feature: used %zd, len is %zu\n", cp - geoms.c_str(), geoms.size());
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	return sf;
@@ -556,15 +556,15 @@ int serialize_feature(struct serialization_state *sst, serial_feature &sf, std::
 						// (which Douglas-Peucker simplification would keep anyway,
 						// if its search weren't being split up by polygon side).
 
-						double far = 0;
+						double max_distance = 0;
 						size_t which = i;
 						for (size_t k = i + 1; k < j - 1; k++) {
 							double xd = scaled_geometry[k].x - scaled_geometry[i].x;
 							double yd = scaled_geometry[k].y - scaled_geometry[i].y;
 							double d = xd * xd + yd * yd;
-							if (d > far ||
-							    ((d == far) && (scaled_geometry[k] < scaled_geometry[which]))) {
-								far = d;
+							if (d > max_distance ||
+							    ((d == max_distance) && (scaled_geometry[k] < scaled_geometry[which]))) {
+								max_distance = d;
 								which = k;
 							}
 						}
@@ -575,16 +575,16 @@ int serialize_feature(struct serialization_state *sst, serial_feature &sf, std::
 						// which probably would also be the one that Douglas-Peucker
 						// would keep next.
 
-						far = 0;
+						max_distance = 0;
 						size_t which2 = i;
 
 						for (size_t k = i + 1; k < j - 1; k++) {
 							double d = distance_from_line(scaled_geometry[k].x, scaled_geometry[k].y,
 										      scaled_geometry[i].x, scaled_geometry[i].y,
 										      scaled_geometry[which].x, scaled_geometry[which].y);
-							if ((d > far) ||
-							    ((d == far) && (scaled_geometry[k] < scaled_geometry[which2]))) {
-								far = d;
+							if ((d > max_distance) ||
+							    ((d == max_distance) && (scaled_geometry[k] < scaled_geometry[which2]))) {
+								max_distance = d;
 								which2 = k;
 							}
 						}
@@ -771,7 +771,7 @@ int serialize_feature(struct serialization_state *sst, serial_feature &sf, std::
 		}
 	} else {
 		fprintf(stderr, "Internal error: can't find layer name %s\n", layername.c_str());
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	for (auto &kv : set_attributes) {
@@ -944,7 +944,7 @@ void coerce_value(std::string const &key, int &vt, std::string &val, std::unorde
 			}
 		} else {
 			fprintf(stderr, "Can't happen: attribute type %d\n", a->second);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 }

@@ -99,7 +99,7 @@ void parse_coordinates(int t, json_object *j, drawvec &out, int op, const char *
 			json_context(j);
 			fprintf(stderr, "%s:%d: malformed point: ", fname, line);
 			json_context(feature);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 	}
 
@@ -135,7 +135,7 @@ serial_val stringify_value(json_object *value, const char *reading, int line, js
 			if (err.size() > 0) {
 				fprintf(stderr, "%s:%d: %s: ", reading, line, err.c_str());
 				json_context(feature);
-				exit(EXIT_UTF8);
+				throw parseError(EXIT_UTF8);
 			}
 		} else if (vt == JSON_NUMBER) {
 			sv.type = mvt_double;
@@ -184,20 +184,20 @@ std::pair<int, drawvec> parse_geometry(json_object *geometry, json_pull *jp, jso
 	if (geometry_type == NULL) {
 		fprintf(stderr, "Filter output:%d: null geometry (additional not reported): ", jp->line);
 		json_context(j);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	if (geometry_type->type != JSON_STRING) {
 		fprintf(stderr, "Filter output:%d: geometry type is not a string: ", jp->line);
 		json_context(j);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	json_object *coordinates = json_hash_get(geometry, "coordinates");
 	if (coordinates == NULL || coordinates->type != JSON_ARRAY) {
 		fprintf(stderr, "Filter output:%d: geometry without coordinates array: ", jp->line);
 		json_context(j);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	int t;
@@ -209,7 +209,7 @@ std::pair<int, drawvec> parse_geometry(json_object *geometry, json_pull *jp, jso
 	if (t >= GEOM_TYPES) {
 		fprintf(stderr, "Filter output:%d: Can't handle geometry type %s: ", jp->line, geometry_type->value.string.string);
 		json_context(j);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	drawvec dv;
@@ -316,7 +316,7 @@ std::vector<mvt_layer> parse_layers(FILE *fp, int z, unsigned x, unsigned y, int
 				} else {
 					fprintf(stderr, "\n");
 				}
-				exit(EXIT_JSON);
+				throw parseError(EXIT_JSON);
 			}
 
 			json_free(jp->root);
@@ -336,7 +336,7 @@ std::vector<mvt_layer> parse_layers(FILE *fp, int z, unsigned x, unsigned y, int
 			fprintf(stderr, "Filter output:%d: feature without properties hash: ", jp->line);
 			json_context(j);
 			json_free(j);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		std::string layername = "unknown";
@@ -364,7 +364,7 @@ std::vector<mvt_layer> parse_layers(FILE *fp, int z, unsigned x, unsigned y, int
 			fprintf(stderr, "Filter output:%d: filtered feature with no geometry: ", jp->line);
 			json_context(j);
 			json_free(j);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		std::pair<int, drawvec> parsed_geometry = parse_geometry(geometry, jp, j, z, x, y, extent, fix_longitudes, true);

@@ -36,7 +36,7 @@ void check_pmtiles(const char *filename, char **argv, bool forcetable) {
 			fprintf(stderr, "%s: --allow-existing is not supported for pmtiles\n", argv[0]);
 		}
 
-		exit(EXIT_EXISTS);
+		throw parseError(EXIT_EXISTS);
 	}
 }
 
@@ -141,13 +141,13 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 
 	if (sqlite3_open(fname, &db) != SQLITE_OK) {
 		fprintf(stderr, "%s: %s\n", fname, sqlite3_errmsg(db));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	char *err = NULL;
 	if (sqlite3_exec(db, "PRAGMA integrity_check;", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: integrity_check: %s\n", fname, err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	// materialize list of all tile IDs
@@ -159,7 +159,7 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 
 		if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
 			fprintf(stderr, "%s: select failed: %s\n", fname, sqlite3_errmsg(db));
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 
 		while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -189,7 +189,7 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 
 		if (sqlite3_prepare_v2(db, map_sql, -1, &map_stmt, NULL) != SQLITE_OK) {
 			fprintf(stderr, "%s: select failed: %s\n", fname, sqlite3_errmsg(db));
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 
 		const char *image_sql = "SELECT tile_data FROM images WHERE tile_id = ?";
@@ -197,7 +197,7 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 
 		if (sqlite3_prepare_v2(db, image_sql, -1, &image_stmt, NULL) != SQLITE_OK) {
 			fprintf(stderr, "%s: select failed: %s\n", fname, sqlite3_errmsg(db));
-			exit(EXIT_SQLITE);
+			throw parseError(EXIT_SQLITE);
 		}
 
 		std::ofstream tmp_ostream;
@@ -221,7 +221,7 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 
 			if (sqlite3_step(map_stmt) != SQLITE_ROW) {
 				fprintf(stderr, "Corrupt mbtiles file: null entry in map table\n");
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 
 			std::string hsh{reinterpret_cast<const char *>(sqlite3_column_text(map_stmt, 0))};
@@ -237,7 +237,7 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 				sqlite3_bind_text(image_stmt, 1, hsh.data(), hsh.size(), SQLITE_STATIC);
 				if (sqlite3_step(image_stmt) != SQLITE_ROW) {
 					fprintf(stderr, "Corrupt mbtiles file: null entry in image table\n");
-					exit(EXIT_SQLITE);
+					throw parseError(EXIT_SQLITE);
 				}
 
 				int len = sqlite3_column_bytes(image_stmt, 0);
@@ -345,11 +345,11 @@ sqlite3 *pmtilesmeta2tmp(const char *fname, const char *pmtiles_map) {
 
 	if (sqlite3_open("", &db) != SQLITE_OK) {
 		fprintf(stderr, "Temporary db: %s\n", sqlite3_errmsg(db));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_exec(db, "CREATE TABLE metadata (name text, value text);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "Create metadata table: %s\n", err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	std::string header_s{pmtiles_map, 127};
@@ -385,7 +385,7 @@ sqlite3 *pmtilesmeta2tmp(const char *fname, const char *pmtiles_map) {
 	}
 	sqlite3_free(sql);
 
-	std::string json_s{pmtiles_map + header.json_metadata_offset, header.json_metadata_bytes};
+	std::string json_s{pmtiles_map + header.json_metadata_offset, static_cast<size_t>(header.json_metadata_bytes)};
 	std::string decompressed_json;
 
 	if (header.internal_compression == pmtiles::COMPRESSION_NONE) {
@@ -394,19 +394,19 @@ sqlite3 *pmtilesmeta2tmp(const char *fname, const char *pmtiles_map) {
 		decompress(json_s, decompressed_json);
 	} else {
 		fprintf(stderr, "Unknown or unsupported pmtiles compression: %d\n", header.internal_compression);
-		exit(EXIT_OPEN);
+		throw parseError(EXIT_OPEN);
 	}
 
 	json_pull *jp = json_begin_string(decompressed_json.c_str());
 	json_object *o = json_read_tree(jp);
 	if (o == NULL) {
 		fprintf(stderr, "%s: metadata parsing error: %s\n", fname, jp->error);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	if (o->type != JSON_HASH) {
 		fprintf(stderr, "%s: bad metadata format\n", fname);
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 
 	bool has_json = false;

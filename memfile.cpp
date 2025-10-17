@@ -75,17 +75,17 @@ void memfile_full(struct memfile *file) {
 
 	if (file->fp != NULL) {
 		fprintf(stderr, "memfile marked full twice\n");
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	file->fp = fdopen(file->fd, "wb");
 	if (file->fp == NULL) {
 		fprintf(stderr, "fdopen memfile: %s\n", strerror(errno));
-		exit(EXIT_OPEN);
+		throw parseError(EXIT_OPEN);
 	}
 
 	if (fwrite(file->map.c_str(), sizeof(char), file->map.size(), file->fp) != file->map.size()) {
 		fprintf(stderr, "memfile write: %s\n", strerror(errno));
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 }

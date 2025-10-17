@@ -18,7 +18,7 @@ void decompressor::begin() {
 	int d = inflateInit(&zs);
 	if (d != Z_OK) {
 		fprintf(stderr, "initialize decompression: %d %s\n", d, zs.msg);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 }
 
@@ -32,7 +32,7 @@ int decompressor::fread(void *p, size_t size, size_t nmemb, std::atomic<long lon
 			if (n == 0) {
 				if (within) {
 					fprintf(stderr, "Reached EOF while decompressing\n");
-					exit(EXIT_IMPOSSIBLE);
+					throw parseError(EXIT_IMPOSSIBLE);
 				} else {
 					break;
 				}
@@ -55,7 +55,7 @@ int decompressor::fread(void *p, size_t size, size_t nmemb, std::atomic<long lon
 				break;
 			} else {
 				fprintf(stderr, "decompression error %d %s\n", d, zs.msg);
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			}
 		} else {
 			size_t n = std::min(zs.avail_in, zs.avail_out);
@@ -101,7 +101,7 @@ void decompressor::end(std::atomic<long long> *geompos) {
 			}
 
 			fprintf(stderr, "decompression: got %d, not Z_STREAM_END\n", d);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 
 		within = false;
@@ -110,7 +110,7 @@ void decompressor::end(std::atomic<long long> *geompos) {
 	int d = inflateEnd(&zs);
 	if (d != Z_OK) {
 		fprintf(stderr, "end decompression: %d %s\n", d, zs.msg);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 }
 
@@ -167,7 +167,7 @@ void compressor::begin() {
 	int d = deflateInit(&zs, Z_DEFAULT_COMPRESSION);
 	if (d != Z_OK) {
 		fprintf(stderr, "initialize compression: %d %s\n", d, zs.msg);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 }
 
@@ -177,7 +177,7 @@ void compressor::compressor::end(std::atomic<long long> *fpos, const char *fname
 
 	if (zs.avail_in != 0) {
 		fprintf(stderr, "compression end called with data available\n");
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	zs.next_in = (Bytef *) buf.c_str();
@@ -197,7 +197,7 @@ void compressor::compressor::end(std::atomic<long long> *fpos, const char *fname
 
 		if (d != Z_STREAM_END) {
 			fprintf(stderr, "%s: finish compression: %d %s\n", fname, d, zs.msg);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 
 		break;
@@ -209,7 +209,7 @@ void compressor::compressor::end(std::atomic<long long> *fpos, const char *fname
 	int d = deflateEnd(&zs);
 	if (d != Z_OK) {
 		fprintf(stderr, "%s: end compression: %d %s\n", fname, d, zs.msg);
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	::fwrite_check(buf.c_str(), sizeof(char), zs.next_out - (Bytef *) buf.c_str(), fp, fpos, fname);
@@ -233,7 +233,7 @@ void compressor::fwrite_check(const char *p, size_t size, size_t nmemb, std::ato
 		int d = deflate(&zs, Z_NO_FLUSH);
 		if (d != Z_OK) {
 			fprintf(stderr, "%s: deflate: %d %s\n", fname, d, zs.msg);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 
 		::fwrite_check(buf.c_str(), sizeof(char), zs.next_out - (Bytef *) buf.c_str(), fp, fpos, fname);

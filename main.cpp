@@ -142,12 +142,12 @@ int atoi_require(const char *s, const char *what) {
 	char *err = NULL;
 	if (*s == '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	int ret = strtol(s, &err, 10);
 	if (*err != '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	return ret;
 }
@@ -156,12 +156,12 @@ double atof_require(const char *s, const char *what) {
 	char *err = NULL;
 	if (*s == '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	double ret = strtod(s, &err);
 	if (*err != '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	return ret;
 }
@@ -170,12 +170,12 @@ long long atoll_require(const char *s, const char *what) {
 	char *err = NULL;
 	if (*s == '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	long long ret = strtoll(s, &err, 10);
 	if (*err != '\0') {
 		fprintf(stderr, "%s: %s must be a number (got %s)\n", *av, what, s);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad argument");
 	}
 	return ret;
 }
@@ -224,7 +224,7 @@ void init_cpus() {
 	for (j = 0; j < i; j++) {
 		if (close(fds[j]) < 0) {
 			perror("close");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close file descriptor");
 		}
 	}
 
@@ -232,7 +232,7 @@ void init_cpus() {
 	MAX_FILES = i * 3 / 4;
 	if (MAX_FILES < 32) {
 		fprintf(stderr, "Can't open a useful number of files: %lld\n", MAX_FILES);
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Too few file descriptors");
 	}
 
 	TEMP_FILES = (MAX_FILES - 10) / 2;
@@ -431,14 +431,14 @@ void *run_sort(void *v) {
 
 		if (pread(a->indexfd, (void *) s.c_str(), end - start, start) != end - start) {
 			fprintf(stderr, "pread(index): %s\n", strerror(errno));
-			exit(EXIT_READ);
+			throw std::runtime_error("Failed to read index");
 		}
 
 		qsort((void *) s.c_str(), (end - start) / a->bytes, a->bytes, indexcmp);
 
 		if (pwrite(a->indexfd, s.c_str(), end - start, start) != end - start) {
 			fprintf(stderr, "pwrite(index): %s\n", strerror(errno));
-			exit(EXIT_WRITE);
+			throw std::runtime_error("Failed to write index");
 		}
 	}
 
@@ -517,7 +517,7 @@ void do_read_parallel(char *map, long long len, long long initial_offset, const 
 	for (size_t i = 0; i < CPUS; i++) {
 		if (thread_create(&pthreads[i], NULL, run_parse_json, &pja[i]) != 0) {
 			perror("pthread_create");
-			exit(EXIT_PTHREAD);
+			throw std::runtime_error("Failed to create thread");
 		}
 	}
 
@@ -576,7 +576,7 @@ struct STREAM {
 			int ret = gzread(gz, out, count);
 			if (ret < 0) {
 				fprintf(stderr, "%s: Error reading compressed data\n", *av);
-				exit(EXIT_READ);
+				throw std::runtime_error("Read error");
 			}
 			return ret;
 		} else {
@@ -602,13 +602,13 @@ STREAM *streamfdopen(int fd, const char *mode, std::string const &fname) {
 		s->gz = gzdopen(fd, mode);
 		if (s->gz == NULL) {
 			fprintf(stderr, "%s: %s: Decompression error\n", *av, fname.c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open compressed file");
 		}
 	} else {
 		s->fp = fdopen(fd, mode);
 		if (s->fp == NULL) {
 			perror(fname.c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open file");
 		}
 	}
 
@@ -669,7 +669,7 @@ void *run_read_parallel(void *v) {
 	char *map = (char *) mmap(NULL, rpa->len, PROT_READ, MAP_PRIVATE, rpa->fd, 0);
 	if (map == NULL || map == MAP_FAILED) {
 		perror("map intermediate input");
-		exit(EXIT_MEMORY);
+		throw std::runtime_error("Failed to map file");
 	}
 	madvise(map, rpa->len, MADV_RANDOM);  // sequential, but from several pointers at once
 
@@ -681,7 +681,7 @@ void *run_read_parallel(void *v) {
 	}
 	if (rpa->fp->fclose() != 0) {
 		perror("close source file");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close file");
 	}
 
 	*(rpa->is_parsing) = 0;
@@ -700,7 +700,7 @@ void start_parsing(int fd, STREAM *fp, long long offset, long long len, std::ato
 	struct read_parallel_arg *rpa = new struct read_parallel_arg;
 	if (rpa == NULL) {
 		perror("Out of memory");
-		exit(EXIT_MEMORY);
+		throw std::runtime_error("Out of memory");
 	}
 
 	rpa->fd = fd;
@@ -734,7 +734,7 @@ void start_parsing(int fd, STREAM *fp, long long offset, long long len, std::ato
 
 	if (thread_create(parallel_parser, NULL, run_read_parallel, rpa) != 0) {
 		perror("pthread_create");
-		exit(EXIT_PTHREAD);
+		throw std::runtime_error("Failed to create thread");
 	}
 	parser_created = true;
 }
@@ -762,23 +762,23 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 		geomfds[i] = mkstemp_cloexec(geomname);
 		if (geomfds[i] < 0) {
 			perror(geomname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open geometry file");
 		}
 		indexfds[i] = mkstemp_cloexec(indexname);
 		if (indexfds[i] < 0) {
 			perror(indexname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open index file");
 		}
 
 		geomfiles[i] = fopen_oflag(geomname, "wb", O_WRONLY | O_CLOEXEC);
 		if (geomfiles[i] == NULL) {
 			perror(geomname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open geometry file");
 		}
 		indexfiles[i] = fopen_oflag(indexname, "wb", O_WRONLY | O_CLOEXEC);
 		if (indexfiles[i] == NULL) {
 			perror(indexname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open index file");
 		}
 
 		*availfiles -= 4;
@@ -791,11 +791,11 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 		struct stat geomst, indexst;
 		if (fstat(geomfds_in[i], &geomst) < 0) {
 			perror("stat geom");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat geometry file");
 		}
 		if (fstat(indexfds_in[i], &indexst) < 0) {
 			perror("stat index");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat index file");
 		}
 
 		if (indexst.st_size != 0) {
@@ -803,14 +803,14 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 			if (indexmap == MAP_FAILED) {
 				fprintf(stderr, "fd %lld, len %lld\n", (long long) indexfds_in[i], (long long) indexst.st_size);
 				perror("map index");
-				exit(EXIT_STAT);
+				throw std::runtime_error("Failed to map index file");
 			}
 			madvise(indexmap, indexst.st_size, MADV_SEQUENTIAL);
 			madvise(indexmap, indexst.st_size, MADV_WILLNEED);
 			char *geommap = (char *) mmap(NULL, geomst.st_size, PROT_READ, MAP_PRIVATE, geomfds_in[i], 0);
 			if (geommap == MAP_FAILED) {
 				perror("map geom");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to map geometry file");
 			}
 			madvise(geommap, geomst.st_size, MADV_SEQUENTIAL);
 			madvise(geommap, geomst.st_size, MADV_WILLNEED);
@@ -840,22 +840,22 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 			madvise(indexmap, indexst.st_size, MADV_DONTNEED);
 			if (munmap(indexmap, indexst.st_size) < 0) {
 				perror("unmap index");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to unmap index file");
 			}
 			madvise(geommap, geomst.st_size, MADV_DONTNEED);
 			if (munmap(geommap, geomst.st_size) < 0) {
 				perror("unmap geom");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to unmap geometry file");
 			}
 		}
 
 		if (close(geomfds_in[i]) < 0) {
 			perror("close geom");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close geometry file");
 		}
 		if (close(indexfds_in[i]) < 0) {
 			perror("close index");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close index file");
 		}
 
 		*availfiles += 2;
@@ -864,11 +864,11 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 	for (i = 0; i < splits; i++) {
 		if (fclose(geomfiles[i]) != 0) {
 			perror("fclose geom");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close geometry file");
 		}
 		if (fclose(indexfiles[i]) != 0) {
 			perror("fclose index");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close index file");
 		}
 
 		*availfiles += 2;
@@ -880,11 +880,11 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 		struct stat geomst, indexst;
 		if (fstat(geomfds[i], &geomst) < 0) {
 			perror("stat geom");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat geometry file");
 		}
 		if (fstat(indexfds[i], &indexst) < 0) {
 			perror("stat index");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat index file");
 		}
 
 		if (indexst.st_size > 0) {
@@ -930,7 +930,7 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 				for (size_t a = 0; a < CPUS; a++) {
 					if (thread_create(&pthreads[a], NULL, run_sort, &args[a]) != 0) {
 						perror("pthread_create");
-						exit(EXIT_PTHREAD);
+						throw std::runtime_error("Failed to create thread");
 					}
 				}
 
@@ -946,14 +946,14 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 				if (indexmap == MAP_FAILED) {
 					fprintf(stderr, "fd %lld, len %lld\n", (long long) indexfds[i], (long long) indexst.st_size);
 					perror("map index");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to map index file");
 				}
 				madvise(indexmap, indexst.st_size, MADV_RANDOM);  // sequential, but from several pointers at once
 				madvise(indexmap, indexst.st_size, MADV_WILLNEED);
 				char *geommap = (char *) mmap(NULL, geomst.st_size, PROT_READ, MAP_PRIVATE, geomfds[i], 0);
 				if (geommap == MAP_FAILED) {
 					perror("map geom");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to map geometry file");
 				}
 				madvise(geommap, geomst.st_size, MADV_RANDOM);
 				madvise(geommap, geomst.st_size, MADV_WILLNEED);
@@ -963,26 +963,26 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 				madvise(indexmap, indexst.st_size, MADV_DONTNEED);
 				if (munmap(indexmap, indexst.st_size) < 0) {
 					perror("unmap index");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to unmap index file");
 				}
 				madvise(geommap, geomst.st_size, MADV_DONTNEED);
 				if (munmap(geommap, geomst.st_size) < 0) {
 					perror("unmap geom");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to unmap geometry file");
 				}
 			} else if (indexst.st_size == sizeof(struct index) || prefix + splitbits >= 64) {
 				struct index *indexmap = (struct index *) mmap(NULL, indexst.st_size, PROT_READ, MAP_PRIVATE, indexfds[i], 0);
 				if (indexmap == MAP_FAILED) {
 					fprintf(stderr, "fd %lld, len %lld\n", (long long) indexfds[i], (long long) indexst.st_size);
 					perror("map index");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to map index file");
 				}
 				madvise(indexmap, indexst.st_size, MADV_SEQUENTIAL);
 				madvise(indexmap, indexst.st_size, MADV_WILLNEED);
 				char *geommap = (char *) mmap(NULL, geomst.st_size, PROT_READ, MAP_PRIVATE, geomfds[i], 0);
 				if (geommap == MAP_FAILED) {
 					perror("map geom");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to map geometry file");
 				}
 				madvise(geommap, geomst.st_size, MADV_RANDOM);
 				madvise(geommap, geomst.st_size, MADV_WILLNEED);
@@ -1012,12 +1012,12 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 				madvise(indexmap, indexst.st_size, MADV_DONTNEED);
 				if (munmap(indexmap, indexst.st_size) < 0) {
 					perror("unmap index");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to unmap index file");
 				}
 				madvise(geommap, geomst.st_size, MADV_DONTNEED);
 				if (munmap(geommap, geomst.st_size) < 0) {
 					perror("unmap geom");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to unmap geometry file");
 				}
 			} else {
 				// We already reported the progress from splitting this radix out
@@ -1035,11 +1035,11 @@ void radix1(int *geomfds_in, int *indexfds_in, int inputs, int prefix, int split
 		if (!already_closed) {
 			if (close(geomfds[i]) < 0) {
 				perror("close geom");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close geometry file");
 			}
 			if (close(indexfds[i]) < 0) {
 				perror("close index");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close index file");
 			}
 
 			*availfiles += 2;
@@ -1102,7 +1102,7 @@ void radix(std::vector<struct reader> &readers, int nreaders, FILE *geomfile, FI
 		struct stat geomst;
 		if (fstat(readers[i].geomfd, &geomst) < 0) {
 			perror("stat geom");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat geometry file");
 		}
 		geom_total += geomst.st_size;
 	}
@@ -1116,7 +1116,7 @@ void radix(std::vector<struct reader> &readers, int nreaders, FILE *geomfile, FI
 
 	if (availfiles - 2 * nreaders != availfiles_before) {
 		fprintf(stderr, "Internal error: miscounted available file descriptors: %lld vs %lld\n", availfiles - 2 * nreaders, availfiles);
-		exit(EXIT_IMPOSSIBLE);
+		throw std::runtime_error("Internal error");
 	}
 }
 
@@ -1213,6 +1213,14 @@ double round_droprate(double r) {
 	return std::round(r * 100000.0) / 100000.0;
 }
 
+bool is_android() {
+#ifdef __ANDROID__
+	return true;
+#else
+	return false;
+#endif
+}
+
 std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, int maxzoom, int minzoom, int basezoom, double basezoom_marker_width, sqlite3 *outdb, const char *outdir, std::set<std::string> *exclude, std::set<std::string> *include, int exclude_all, json_object *filter, double droprate, int buffer, const char *tmpdir, double gamma, int read_parallel, int forcetable, const char *attribution, bool uses_gamma, long long *file_bbox, long long *file_bbox1, long long *file_bbox2, const char *prefilter, const char *postfilter, const char *description, bool guess_maxzoom, bool guess_cluster_maxzoom, std::unordered_map<std::string, int> const *attribute_types, const char *pgm, std::unordered_map<std::string, attribute_op> const *attribute_accum, std::map<std::string, std::string> const &attribute_descriptions, std::string const &commandline, int minimum_maxzoom) {
 	int ret = EXIT_SUCCESS;
 
@@ -1235,66 +1243,73 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		snprintf(vertexname, sizeof(vertexname), "%s%s", tmpdir, "/vertex.XXXXXXXX");
 		snprintf(nodename, sizeof(nodename), "%s%s", tmpdir, "/node.XXXXXXXX");
 
-		r->poolfd = mkstemp_cloexec(poolname);
-		if (r->poolfd < 0) {
-			perror(poolname);
-			exit(EXIT_OPEN);
+		if (tmpdir == "/tmp" && is_android()){
+			throw std::runtime_error("On Android, please specify a temporary directory with --temporary-directory");
 		}
+
 		r->treefd = mkstemp_cloexec(treename);
 		if (r->treefd < 0) {
 			perror(treename);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open treefile");
+			
 		}
 		r->geomfd = mkstemp_cloexec(geomname);
 		if (r->geomfd < 0) {
 			perror(geomname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open geomfile");
+			
+		}
+		r->poolfd = mkstemp_cloexec(poolname);
+		if (r->poolfd < 0) {
+			perror(poolname);
+			throw std::runtime_error("Bad poolfile");
 		}
 		r->indexfd = mkstemp_cloexec(indexname);
 		if (r->indexfd < 0) {
 			perror(indexname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open indexfile");
 		}
 		r->vertexfd = mkstemp_cloexec(vertexname);
 		if (r->vertexfd < 0) {
 			perror(vertexname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open vertexfile");
 		}
 		r->nodefd = mkstemp_cloexec(nodename);
 		if (r->nodefd < 0) {
 			perror(nodename);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open nodefile");
 		}
 
 		r->poolfile = memfile_open(r->poolfd);
 		if (r->poolfile == NULL) {
 			perror(poolname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open poolfile");
 		}
 		r->treefile = memfile_open(r->treefd);
 		if (r->treefile == NULL) {
 			perror(treename);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open treefile");
 		}
 		r->geomfile = fopen_oflag(geomname, "wb", O_WRONLY | O_CLOEXEC);
 		if (r->geomfile == NULL) {
 			perror(geomname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open geomfile");
 		}
 		r->indexfile = fopen_oflag(indexname, "wb", O_WRONLY | O_CLOEXEC);
 		if (r->indexfile == NULL) {
+
 			perror(indexname);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open indexfile");
 		}
 		r->vertexfile = fopen_oflag(vertexname, "w+b", O_RDWR | O_CLOEXEC);
 		if (r->vertexfile == NULL) {
 			perror(("open vertexfile " + std::string(vertexname)).c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open vertexfile");
 		}
 		r->nodefile = fopen_oflag(nodename, "w+b", O_RDWR | O_CLOEXEC);
 		if (r->nodefile == NULL) {
 			perror(nodename);
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open nodefile");
 		}
 		r->geompos = 0;
 		r->indexpos = 0;
@@ -1417,11 +1432,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	int files_open_before_reading = open(get_null_device(), O_RDONLY | O_CLOEXEC);
 	if (files_open_before_reading < 0) {
 		perror("open /dev/null");
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open /dev/null");
 	}
 	if (close(files_open_before_reading) != 0) {
 		perror("close");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close /dev/null");
+
 	}
 
 	size_t nsources = sources.size();
@@ -1444,7 +1460,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		auto a = layermap.find(sources[source].layer);
 		if (a == layermap.end()) {
 			fprintf(stderr, "Internal error: couldn't find layer %s", sources[source].layer.c_str());
-			exit(EXIT_IMPOSSIBLE);
+			throw std::runtime_error("Internal error: couldn't find layer");
 		}
 		size_t layer = a->second.id;
 
@@ -1454,13 +1470,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			if (fstat(fd, &st) != 0) {
 				perror("fstat");
 				perror(sources[source].file.c_str());
-				exit(EXIT_STAT);
+				throw std::runtime_error("Failed to stat source file");
 			}
 
 			char *map = (char *) mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
 			if (map == MAP_FAILED) {
 				fprintf(stderr, "%s: mmap: %s: %s\n", *av, reading.c_str(), strerror(errno));
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to mmap source file");
 			}
 
 			std::atomic<long long> layer_seq[CPUS];
@@ -1510,11 +1526,11 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (munmap(map, st.st_size) != 0) {
 				perror("munmap source file");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to munmap source file");
 			}
 			if (close(fd) != 0) {
 				perror("close");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close source file");
 			}
 
 			overall_offset = layer_seq[0];
@@ -1527,13 +1543,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			if (fstat(fd, &st) != 0) {
 				perror("fstat");
 				perror(sources[source].file.c_str());
-				exit(EXIT_STAT);
+				throw std::runtime_error("Failed to stat source file");
 			}
 
 			char *map = (char *) mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
 			if (map == MAP_FAILED) {
 				fprintf(stderr, "%s: mmap: %s: %s\n", *av, reading.c_str(), strerror(errno));
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to mmap source file");
 			}
 
 			std::atomic<long long> layer_seq[CPUS];
@@ -1583,11 +1599,11 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (munmap(map, st.st_size) != 0) {
 				perror("munmap source file");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to munmap source file");
 			}
 			if (close(fd) != 0) {
 				perror("close");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close source file");
 			}
 
 			overall_offset = layer_seq[0];
@@ -1639,7 +1655,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (close(fd) != 0) {
 				perror("close");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close source file");
 			}
 
 			overall_offset = layer_seq[0];
@@ -1676,7 +1692,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 				if (munmap(map, st.st_size - off) != 0) {
 					perror("munmap source file");
-					exit(EXIT_MEMORY);
+					throw std::runtime_error("Failed to munmap source file");
 				}
 
 				map = NULL;
@@ -1690,12 +1706,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (munmap(map, st.st_size - off) != 0) {
 				perror("munmap source file");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to munmap source file");
 			}
 
 			if (close(fd) != 0) {
 				perror("close input file");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close input file");
 			}
 		} else {
 			STREAM *fp = streamfdopen(fd, "r", sources[layer].file);
@@ -1703,7 +1719,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 				perror(sources[layer].file.c_str());
 				if (close(fd) != 0) {
 					perror("close source file");
-					exit(EXIT_CLOSE);
+					throw std::runtime_error("Failed to close source file");
 				}
 				continue;
 			}
@@ -1721,12 +1737,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 				int readfd = mkstemp_cloexec(readname);
 				if (readfd < 0) {
 					perror(readname);
-					exit(EXIT_OPEN);
+					throw std::runtime_error("Failed to open temporary read file");
 				}
 				FILE *readfp = fdopen(readfd, "w");
 				if (readfp == NULL) {
 					perror(readname);
-					exit(EXIT_OPEN);
+					throw std::runtime_error("Failed to open temporary read file");
 				}
 				unlink(readname);
 
@@ -1757,7 +1773,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 							if (parser_created) {
 								if (pthread_join(parallel_parser, NULL) != 0) {
 									perror("pthread_join 1088");
-									exit(EXIT_PTHREAD);
+									throw std::runtime_error("Failed to join parser thread");
 								}
 								parser_created = false;
 							}
@@ -1774,12 +1790,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 							readfd = mkstemp_cloexec(readname);
 							if (readfd < 0) {
 								perror(readname);
-								exit(EXIT_OPEN);
+								throw std::runtime_error("Failed to open temporary read file");
 							}
 							readfp = fdopen(readfd, "w");
 							if (readfp == NULL) {
 								perror(readname);
-								exit(EXIT_OPEN);
+								throw std::runtime_error("Failed to open temporary read file");
 							}
 							unlink(readname);
 						}
@@ -1792,7 +1808,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 				if (parser_created) {
 					if (pthread_join(parallel_parser, NULL) != 0) {
 						perror("pthread_join 1122");
-						exit(EXIT_PTHREAD);
+						throw std::runtime_error("Failed to join parser thread");
 					}
 					parser_created = false;
 				}
@@ -1850,7 +1866,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (fp->fclose() != 0) {
 				perror("fclose input");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close input file");
 			}
 		}
 	}
@@ -1858,11 +1874,11 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	int files_open_after_reading = open(get_null_device(), O_RDONLY | O_CLOEXEC);
 	if (files_open_after_reading < 0) {
 		perror("open /dev/null");
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open /dev/null");
 	}
 	if (close(files_open_after_reading) != 0) {
 		perror("close");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close /dev/null");
 	}
 
 	if (files_open_after_reading > files_open_before_reading) {
@@ -1883,17 +1899,17 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	for (size_t i = 0; i < CPUS; i++) {
 		if (fclose(readers[i].geomfile) != 0) {
 			perror("fclose geom");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close geometry file");
 		}
 		if (fclose(readers[i].indexfile) != 0) {
 			perror("fclose index");
-			exit(EXIT_CLOSE);
+			throw std::runtime_error("Failed to close index file");
 		}
 		memfile_close(readers[i].treefile);
 
 		if (fstat(readers[i].geomfd, &readers[i].geomst) != 0) {
 			perror("stat geom\n");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat geometry file");
 		}
 
 		vertexpos += readers[i].vertexpos;
@@ -1920,13 +1936,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	int poolfd = mkstemp_cloexec(poolname);
 	if (poolfd < 0) {
 		perror(poolname);
-		exit(EXIT_OPEN);
+	    throw std::runtime_error("Bad poolfile");
 	}
 
 	FILE *poolfile = fopen_oflag(poolname, "wb", O_WRONLY | O_CLOEXEC);
 	if (poolfile == NULL) {
 		perror(poolname);
-		exit(EXIT_OPEN);
+	    throw std::runtime_error("Failed to open poolfile");		
 	}
 
 	unlink(poolname);
@@ -1942,7 +1958,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			if (readers[i].poolfile->map.size() > 0) {
 				if (fwrite(readers[i].poolfile->map.c_str(), readers[i].poolfile->map.size(), 1, poolfile) != 1) {
 					perror("Reunify string pool");
-					exit(EXIT_WRITE);
+					throw std::runtime_error("Failed to write to poolfile");
 				}
 			}
 
@@ -1953,22 +1969,22 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 			if (fflush(readers[i].poolfile->fp) != 0) {
 				perror("fflush poolfile");
-				exit(EXIT_WRITE);
+				throw std::runtime_error("Failed to flush poolfile");
 			}
 
 			char *s = (char *) mmap(NULL, readers[i].poolfile->off, PROT_READ, MAP_PRIVATE, readers[i].poolfile->fd, 0);
 			if (s == MAP_FAILED) {
 				perror("mmap string pool for copy");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to mmap poolfile");
 			}
 			madvise(s, readers[i].poolfile->off, MADV_SEQUENTIAL);
 			if (fwrite(s, sizeof(char), readers[i].poolfile->off, poolfile) != readers[i].poolfile->off) {
 				perror("Reunify string pool (split)");
-				exit(EXIT_WRITE);
+				throw std::runtime_error("Failed to write to poolfile");
 			}
 			if (munmap(s, readers[i].poolfile->off) != 0) {
 				perror("unmap string pool for copy");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to unmap poolfile");
 			}
 
 			pool_off[i] = poolpos;
@@ -1980,7 +1996,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 
 	if (fclose(poolfile) != 0) {
 		perror("fclose pool");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close poolfile");
 	}
 
 	char *stringpool = NULL;
@@ -1988,7 +2004,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		stringpool = (char *) mmap(NULL, poolpos, PROT_READ, MAP_PRIVATE, poolfd, 0);
 		if (stringpool == MAP_FAILED) {
 			perror("mmap string pool");
-			exit(EXIT_MEMORY);
+			throw std::runtime_error("Failed to mmap poolfile");
 		}
 		madvise(stringpool, poolpos, MADV_RANDOM);
 	}
@@ -2004,13 +2020,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		int vertexfd = mkstemp((char *) tmpname.c_str());
 		if (vertexfd < 0) {
 			perror(("mkstemp vertexfile " + std::string(tmpname)).c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary vertex file");
 		}
 		unlink(tmpname.c_str());
 		FILE *vertex_out = fdopen(vertexfd, "w+b");
 		if (vertex_out == NULL) {
 			perror(tmpname.c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary vertex file");
 		}
 
 		std::vector<FILE *> vertex_readers;
@@ -2023,7 +2039,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		for (size_t i = 0; i < CPUS; i++) {
 			if (fclose(readers[i].vertexfile) != 0) {
 				perror("fclose vertex");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close vertex file");
 			}
 		}
 
@@ -2071,14 +2087,14 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		int nodefd = mkstemp((char *) tmpname.c_str());
 		if (nodefd < 0) {
 			perror(("mkstemp nodefile " + std::string(tmpname)).c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary node file");
 		}
 		unlink(tmpname.c_str());
 		FILE *node_out;
 		node_out = fdopen(nodefd, "w+b");
 		if (node_out == NULL) {
 			perror(tmpname.c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary node file");
 		}
 
 		std::vector<FILE *> node_readers;
@@ -2092,7 +2108,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		for (size_t i = 0; i < CPUS; i++) {
 			if (fclose(readers[i].nodefile) != 0) {
 				perror("fclose node");
-				exit(EXIT_CLOSE);
+				throw std::runtime_error("Failed to close node file");
 			}
 		}
 
@@ -2104,13 +2120,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		nodefd = mkstemp((char *) tmpname.c_str());
 		if (nodefd < 0) {
 			perror(("mkstemp nodefile " + std::string(tmpname)).c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary node file");
 		}
 		unlink(tmpname.c_str());
 		shared_nodes = fdopen(nodefd, "w+b");
 		if (shared_nodes == NULL) {
 			perror(tmpname.c_str());
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to open temporary node file");
 		}
 
 		// `written` is to see if this node has already been preserved
@@ -2146,7 +2162,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			shared_nodes_map = (node *) mmap(NULL, nodepos, PROT_READ, MAP_PRIVATE, nodefd, 0);
 			if (shared_nodes_map == (node *) MAP_FAILED) {
 				perror("mmap nodes");
-				exit(EXIT_MEMORY);
+				throw std::runtime_error("Failed to mmap shared nodes");
 			}
 		}
 
@@ -2163,12 +2179,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	int indexfd = mkstemp_cloexec(indexname);
 	if (indexfd < 0) {
 		perror(indexname);
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open temporary index file");
 	}
 	FILE *indexfile = fopen_oflag(indexname, "wb", O_WRONLY | O_CLOEXEC);
 	if (indexfile == NULL) {
 		perror(indexname);
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open temporary index file");
 	}
 
 	unlink(indexname);
@@ -2179,12 +2195,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	int geomfd = mkstemp_cloexec(geomname);
 	if (geomfd < 0) {
 		perror(geomname);
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to open temporary geom file");
 	}
 	FILE *geomfile = fopen_oflag(geomname, "wb", O_WRONLY | O_CLOEXEC);
 	if (geomfile == NULL) {
 		perror(geomname);
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open temporary geom file");
 	}
 	unlink(geomname);
 
@@ -2215,22 +2231,22 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	fflush(geomfile);
 	if (pwrite(fileno(geomfile), &estimated_complexity, sizeof(estimated_complexity), 0) != sizeof(estimated_complexity)) {
 		perror("pwrite estimated complexity");
-		exit(EXIT_WRITE);
+		throw std::runtime_error("Failed to write estimated complexity");
 	}
 
 	if (fclose(geomfile) != 0) {
 		perror("fclose geom");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close geom file");
 	}
 	if (fclose(indexfile) != 0) {
 		perror("fclose index");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close index file");
 	}
 
 	struct stat indexst;
 	if (fstat(indexfd, &indexst) < 0) {
 		perror("stat index");
-		exit(EXIT_STAT);
+		throw std::runtime_error("Failed to stat index file");
 	}
 	std::atomic<long long> indexpos(indexst.st_size);
 	progress_seq = indexpos / sizeof(struct index);
@@ -2250,13 +2266,13 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		if (outdb != NULL) {
 			mbtiles_close(outdb, pgm);
 		}
-		exit(EXIT_NODATA);
+		throw std::runtime_error("No valid geometries");
 	}
 
 	struct index *map = (struct index *) mmap(NULL, indexpos, PROT_READ, MAP_PRIVATE, indexfd, 0);
 	if (map == MAP_FAILED) {
 		perror("mmap index for basezoom");
-		exit(EXIT_MEMORY);
+		throw std::runtime_error("Failed to mmap index for basezoom");
 	}
 	madvise(map, indexpos, MADV_SEQUENTIAL);
 	madvise(map, indexpos, MADV_WILLNEED);
@@ -2322,7 +2338,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			if (outdb != NULL) {
 				mbtiles_close(outdb, pgm);
 			}
-			exit(EXIT_NODATA);
+			throw std::runtime_error("Can't guess maxzoom (-zg) without at least two distinct feature locations");
 		}
 
 		if (count == 0 && dist_count == 0) {
@@ -2663,12 +2679,12 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 		struct stat geomst;
 		if (fstat(geomfd, &geomst) != 0) {
 			perror("stat sorted geom\n");
-			exit(EXIT_STAT);
+			throw std::runtime_error("Failed to stat sorted geom");
 		}
 		char *geom = (char *) mmap(NULL, geomst.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, geomfd, 0);
 		if (geom == MAP_FAILED) {
 			perror("mmap geom for fixup");
-			exit(EXIT_MEMORY);
+			throw std::runtime_error("Failed to mmap geom for fixup");
 		}
 		madvise(geom, indexpos, MADV_SEQUENTIAL);
 		madvise(geom, indexpos, MADV_WILLNEED);
@@ -2737,7 +2753,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 	struct stat geomst;
 	if (fstat(geomfd, &geomst) != 0) {
 		perror("stat sorted geom\n");
-		exit(EXIT_STAT);
+		throw std::runtime_error("Failed to stat sorted geom");
 	}
 
 	int fd[TEMP_FILES];
@@ -2763,7 +2779,7 @@ std::pair<int, metadata> read_input(std::vector<source> &sources, char *fname, i
 			ret = EXIT_INCOMPLETE;
 		} else {
 			fprintf(stderr, "%s: No zoom levels were successfully written\n", *av);
-			exit(EXIT_NODATA);
+			throw std::runtime_error("No zoom levels were successfully written");
 		}
 	}
 
@@ -2846,7 +2862,7 @@ void set_attribute_type(std::unordered_map<std::string, int> &attribute_types, c
 	const char *s = strchr(arg, ':');
 	if (s == NULL) {
 		fprintf(stderr, "-T%s option must be in the form -Tname:type\n", arg);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad -T argument");
 	}
 
 	std::string name = std::string(arg, s - arg);
@@ -2863,7 +2879,7 @@ void set_attribute_type(std::unordered_map<std::string, int> &attribute_types, c
 		t = mvt_bool;
 	} else {
 		fprintf(stderr, "Attribute type (%s) must be int, float, string, or bool\n", type.c_str());
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad -T argument");
 	}
 
 	attribute_types.insert(std::pair<std::string, int>(name, t));
@@ -2876,12 +2892,12 @@ void set_attribute_value(const char *arg) {
 
 		if (o == NULL) {
 			fprintf(stderr, "%s: --set-attribute %s: %s\n", *av, arg, jp->error);
-			exit(EXIT_JSON);
+			throw std::runtime_error("Bad --set-attribute argument");
 		}
 
 		if (o->type != JSON_HASH) {
 			fprintf(stderr, "%s: --set-attribute %s: not a JSON object\n", *av, arg);
-			exit(EXIT_JSON);
+			throw std::runtime_error("Bad --set-attribute argument");
 		}
 
 		for (size_t i = 0; i < o->value.object.length; i++) {
@@ -2890,7 +2906,7 @@ void set_attribute_value(const char *arg) {
 
 			if (k->type != JSON_STRING) {
 				fprintf(stderr, "%s: --set-attribute %s: key %zu not a string\n", *av, arg, i);
-				exit(EXIT_JSON);
+				throw std::runtime_error("Bad --set-attribute argument");
 			}
 
 			serial_val val = stringify_value(v, "json", 1, o);
@@ -2905,7 +2921,7 @@ void set_attribute_value(const char *arg) {
 	const char *s = strchr(arg, ':');
 	if (s == NULL) {
 		fprintf(stderr, "--set-attribute %s option must be in the form --set-attribute name:value\n", arg);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad --set-attribute argument");
 	}
 
 	std::string name = std::string(arg, s - arg);
@@ -2928,18 +2944,18 @@ void parse_json_source(const char *arg, struct source &src) {
 
 	if (o == NULL) {
 		fprintf(stderr, "%s: -L%s: %s\n", *av, arg, jp->error);
-		exit(EXIT_JSON);
+		throw std::runtime_error("Bad -L argument");
 	}
 
 	if (o->type != JSON_HASH) {
 		fprintf(stderr, "%s: -L%s: not a JSON object\n", *av, arg);
-		exit(EXIT_JSON);
+		throw std::runtime_error("Bad -L argument");
 	}
 
 	json_object *fname = json_hash_get(o, "file");
 	if (fname == NULL || fname->type != JSON_STRING) {
 		fprintf(stderr, "%s: -L%s: requires \"file\": filename\n", *av, arg);
-		exit(EXIT_JSON);
+		throw std::runtime_error("Bad -L argument");
 	}
 
 	src.file = std::string(fname->value.string.string);
@@ -2975,6 +2991,9 @@ int main(int argc, char **argv) {
 	extern char *optarg;
 	int i;
 
+	// Reset getopt state for multiple calls to main()
+	optind = 1;
+
 	char *name = NULL;
 	char *description = NULL;
 	char *layername = NULL;
@@ -3007,7 +3026,7 @@ int main(int argc, char **argv) {
 	int read_parallel = 0;
 	int files_open_at_start;
 	json_object *filter = NULL;
-
+	
 	memsize = calc_memsize();
 
 	for (i = 0; i < 256; i++) {
@@ -3208,7 +3227,7 @@ int main(int argc, char **argv) {
 			if (long_options[lo].flag != NULL) {
 				if (*long_options[lo].flag != 0) {
 					fprintf(stderr, "Internal error: reused %s\n", long_options[lo].name);
-					exit(EXIT_IMPOSSIBLE);
+					throw std::runtime_error("Internal error");
 				}
 				*long_options[lo].flag = 1;
 			}
@@ -3243,7 +3262,7 @@ int main(int argc, char **argv) {
 					clipbboxes.push_back(clip);
 				} else {
 					fprintf(stderr, "%s: Can't parse bounding box --%s=%s\n", argv[0], opt, optarg);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad --clip-bounding-box argument");
 				}
 			} else if (strcmp(opt, "use-attribute-for-id") == 0) {
 				attribute_for_id = optarg;
@@ -3255,7 +3274,7 @@ int main(int argc, char **argv) {
 				minimum_maxzoom = atoi_require(optarg, "Minimum maxzoom");
 				if (minimum_maxzoom > MAX_ZOOM) {
 					fprintf(stderr, "%s: %s: minimum maxzoom can be at most %d\n", argv[0], optarg, MAX_ZOOM);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad --smallest-maximum-zoom-guess argument");
 				}
 			} else if (strcmp(opt, "tiny-polygon-size") == 0) {
 				tiny_polygon_size = atoi(optarg);
@@ -3266,7 +3285,7 @@ int main(int argc, char **argv) {
 					// is less than 2^31
 
 					fprintf(stderr, "%s: --extra-detail can be at most 30\n", argv[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad --extra-detail argument");
 				}
 			} else if (strcmp(opt, "order-by") == 0) {
 				order_by.push_back(order_field(optarg, false));
@@ -3282,7 +3301,7 @@ int main(int argc, char **argv) {
 				maxzoom_simplification = atof_require(optarg, "Mazoom simplification");
 				if (maxzoom_simplification <= 0) {
 					fprintf(stderr, "%s: --simplification-at-maximum-zoom must be > 0\n", argv[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad --simplification-at-maximum-zoom argument");
 				}
 				break;
 			} else if (strcmp(opt, "limit-tile-feature-count") == 0) {
@@ -3293,7 +3312,7 @@ int main(int argc, char **argv) {
 				drop_denser = atoi_require(optarg, "Drop denser rate");
 				if (drop_denser > 100) {
 					fprintf(stderr, "%s: --drop-denser can be at most 100\n", argv[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad --drop-denser argument");
 				}
 			} else if (strcmp(opt, "preserve-point-density-threshold") == 0) {
 				preserve_point_density_threshold = atoll_require(optarg, "Preserve point density threshold");
@@ -3309,7 +3328,7 @@ int main(int argc, char **argv) {
 				maximum_string_attribute_length = atoll_require(optarg, "Maximum string attribute length");
 			} else {
 				fprintf(stderr, "%s: Unrecognized option --%s\n", argv[0], opt);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Unrecognized option");
 			}
 			break;
 		}
@@ -3338,7 +3357,7 @@ int main(int argc, char **argv) {
 				char *cp = strchr(optarg, ':');
 				if (cp == NULL || cp == optarg) {
 					fprintf(stderr, "%s: -L requires layername:file\n", argv[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad -L argument");
 				}
 				src.layer = std::string(optarg).substr(0, cp - optarg);
 				src.file = std::string(cp + 1);
@@ -3369,7 +3388,7 @@ int main(int argc, char **argv) {
 				justy = y;
 			} else {
 				fprintf(stderr, "--one-tile argument must be z/x/y\n");
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --one-tile argument");
 			}
 			break;
 		}
@@ -3386,13 +3405,13 @@ int main(int argc, char **argv) {
 				}
 				if (basezoom_marker_width == 0 || atof_require(optarg + 1, "Marker width") == 0) {
 					fprintf(stderr, "%s: Must specify value >0 with -B%c\n", argv[0], optarg[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad -B argument");
 				}
 			} else {
 				basezoom = atoi_require(optarg, "Basezoom");
 				if (basezoom == 0 && strcmp(optarg, "0") != 0) {
 					fprintf(stderr, "%s: Couldn't understand -B%s\n", argv[0], optarg);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad -B argument");
 				}
 			}
 			break;
@@ -3401,7 +3420,7 @@ int main(int argc, char **argv) {
 			cluster_distance = atoi_require(optarg, "Cluster distance");
 			if (cluster_distance > 255) {
 				fprintf(stderr, "%s: --cluster-distance %d is too big; limit is 255\n", argv[0], cluster_distance);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --cluster-distance argument");
 			}
 			break;
 
@@ -3421,7 +3440,7 @@ int main(int argc, char **argv) {
 				// is less than 2^31
 
 				fprintf(stderr, "%s: --full-detail can be at most 30\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --full-detail argument");
 			}
 			break;
 
@@ -3429,7 +3448,7 @@ int main(int argc, char **argv) {
 			low_detail = atoi_require(optarg, "Low detail");
 			if (low_detail > 30) {
 				fprintf(stderr, "%s: --low-detail can be at most 30\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --low-detail argument");
 			}
 			break;
 
@@ -3440,11 +3459,11 @@ int main(int argc, char **argv) {
 		case 'o':
 			if (out_mbtiles != NULL) {
 				fprintf(stderr, "%s: Can't specify both %s and %s as output\n", argv[0], out_mbtiles, optarg);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Multiple output files");
 			}
 			if (out_dir != NULL) {
 				fprintf(stderr, "%s: Can't specify both %s and %s as output\n", argv[0], out_dir, optarg);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Multiple output files");
 			}
 			out_mbtiles = optarg;
 			break;
@@ -3452,11 +3471,11 @@ int main(int argc, char **argv) {
 		case 'e':
 			if (out_mbtiles != NULL) {
 				fprintf(stderr, "%s: Can't specify both %s and %s as output\n", argv[0], out_mbtiles, optarg);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Multiple output files");
 			}
 			if (out_dir != NULL) {
 				fprintf(stderr, "%s: Can't specify both %s and %s as output\n", argv[0], out_dir, optarg);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Multiple output files");
 			}
 			out_dir = optarg;
 			break;
@@ -3478,7 +3497,7 @@ int main(int argc, char **argv) {
 			char *cp = strchr(optarg, ':');
 			if (cp == NULL || cp == optarg) {
 				fprintf(stderr, "%s: -Y requires attribute:description\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad -Y argument");
 			}
 			std::string attrib = std::string(optarg).substr(0, cp - optarg);
 			std::string desc = std::string(cp + 1);
@@ -3507,7 +3526,7 @@ int main(int argc, char **argv) {
 				}
 				if (basezoom_marker_width == 0 || atof_require(optarg + 1, "Marker width") == 0) {
 					fprintf(stderr, "%s: Must specify value >0 with -r%c\n", argv[0], optarg[0]);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Bad -r argument");
 				}
 			} else {
 				droprate = atof_require(optarg, "Drop rate");
@@ -3522,7 +3541,7 @@ int main(int argc, char **argv) {
 				// half a tile beyond the other.
 
 				fprintf(stderr, "%s: --buffer can be at most 127\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --buffer argument");
 			}
 			break;
 
@@ -3569,7 +3588,7 @@ int main(int argc, char **argv) {
 					prevent[*cp & 0xFF] = 1;
 				} else {
 					fprintf(stderr, "%s: Unknown option -p%c\n", argv[0], *cp);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Unknown option");
 				}
 			}
 			break;
@@ -3582,7 +3601,7 @@ int main(int argc, char **argv) {
 					additional[*cp & 0xFF] = 1;
 				} else {
 					fprintf(stderr, "%s: Unknown option -a%c\n", argv[0], *cp);
-					exit(EXIT_ARGS);
+					throw std::runtime_error("Unknown option");
 				}
 			}
 			break;
@@ -3590,7 +3609,7 @@ int main(int argc, char **argv) {
 
 		case 'v':
 			fprintf(stderr, "tippecanoe %s\n", version_str().c_str());
-			exit(EXIT_SUCCESS);
+			throw std::runtime_error("Version info");
 
 		case 'P':
 			read_parallel = 1;
@@ -3604,7 +3623,7 @@ int main(int argc, char **argv) {
 			simplification = atof_require(optarg, "Simplification");
 			if (simplification <= 0) {
 				fprintf(stderr, "%s: --simplification must be > 0\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad --simplification argument");
 			}
 			break;
 
@@ -3664,9 +3683,9 @@ int main(int argc, char **argv) {
 			}
 			fprintf(stderr, "\n");
 			if (i == 'H') {
-				exit(EXIT_SUCCESS);
+				throw std::runtime_error("Unknown option");
 			} else {
-				exit(EXIT_ARGS);
+				throw std::runtime_error("Bad arguments");
 			}
 		}
 		}
@@ -3697,11 +3716,11 @@ int main(int argc, char **argv) {
 	files_open_at_start = open(get_null_device(), O_RDONLY | O_CLOEXEC);
 	if (files_open_at_start < 0) {
 		perror("open /dev/null");
-		exit(EXIT_OPEN);
+		throw std::runtime_error("Failed to open /dev/null");
 	}
 	if (close(files_open_at_start) != 0) {
 		perror("close");
-		exit(EXIT_CLOSE);
+		throw std::runtime_error("Failed to close /dev/null");
 	}
 
 	if (full_detail <= 0) {
@@ -3710,7 +3729,7 @@ int main(int argc, char **argv) {
 
 	if (droprate == -3 && !guess_maxzoom) {
 		fprintf(stderr, "Can't use -rp without either -zg or --smallest-maximum-zoom-guess\n");
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad --drop-rate argument");
 	}
 
 	if (maxzoom > MAX_ZOOM) {
@@ -3735,7 +3754,7 @@ int main(int argc, char **argv) {
 	}
 	if (minzoom > maxzoom) {
 		fprintf(stderr, "%s: Minimum zoom -Z%d cannot be greater than maxzoom -z%d\n", argv[0], minzoom, maxzoom);
-		exit(EXIT_ARGS);
+		throw std::runtime_error("Bad -Z argument");
 	}
 
 	if (full_detail < min_detail) {
@@ -3776,12 +3795,12 @@ int main(int argc, char **argv) {
 
 	if (out_mbtiles == NULL && out_dir == NULL) {
 		fprintf(stderr, "%s: must specify -o out.mbtiles or -e directory\n", argv[0]);
-		exit(EXIT_ARGS);
+		throw std::runtime_error(("Bad output options - %s: must specify -o out.mbtiles or -e directory\n", argv[0]));
 	}
 
 	if (out_mbtiles != NULL && out_dir != NULL) {
 		fprintf(stderr, "%s: Options -o and -e cannot be used together\n", argv[0]);
-		exit(EXIT_ARGS);
+		throw std::runtime_error(("Bad output options - %s: Options -o and -e cannot be used together\n", argv[0]));
 	}
 
 	if (out_mbtiles != NULL) {
@@ -3848,7 +3867,7 @@ int main(int argc, char **argv) {
 	// i < files_open_at_start is not an error, because reading from a pipe closes stdin
 	if (i > files_open_at_start) {
 		fprintf(stderr, "Internal error: did not close all files: %d\n", i);
-		exit(EXIT_IMPOSSIBLE);
+		throw std::runtime_error("Failed to close files");
 	}
 
 	if (filter != NULL) {
@@ -3863,7 +3882,7 @@ int mkstemp_cloexec(char *name) {
 	if (fd >= 0) {
 		if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
 			perror("cloexec for temporary file");
-			exit(EXIT_OPEN);
+			throw std::runtime_error("Failed to set FD_CLOEXEC");
 		}
 	}
 	return fd;

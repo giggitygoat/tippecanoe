@@ -1,4 +1,5 @@
 #include <string>
+#include <stdexcept>
 #include <unordered_map>
 #include "attribute.hpp"
 #include "errors.hpp"
@@ -34,7 +35,7 @@ void set_attribute_accum(std::unordered_map<std::string, attribute_op> &attribut
 		t = op_count;
 	} else {
 		fprintf(stderr, "Attribute method (%s) must be sum, product, mean, max, min, concat, comma, or count\n", type.c_str());
-		exit(EXIT_ARGS);
+		throw parseError(EXIT_ARGS);
 	}
 
 	attribute_accum.insert(std::pair<std::string, attribute_op>(name, t));
@@ -47,12 +48,12 @@ void set_attribute_accum(std::unordered_map<std::string, attribute_op> &attribut
 
 		if (o == NULL) {
 			fprintf(stderr, "%s: -E%s: %s\n", *argv, arg, jp->error);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		if (o->type != JSON_HASH) {
 			fprintf(stderr, "%s: -E%s: not a JSON object\n", *argv, arg);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		for (size_t i = 0; i < o->value.object.length; i++) {
@@ -61,11 +62,11 @@ void set_attribute_accum(std::unordered_map<std::string, attribute_op> &attribut
 
 			if (k->type != JSON_STRING) {
 				fprintf(stderr, "%s: -E%s: key %zu not a string\n", *argv, arg, i);
-				exit(EXIT_JSON);
+				throw parseError(EXIT_JSON);
 			}
 			if (v->type != JSON_STRING) {
 				fprintf(stderr, "%s: -E%s: value %zu not a string\n", *argv, arg, i);
-				exit(EXIT_JSON);
+				throw parseError(EXIT_JSON);
 			}
 
 			set_attribute_accum(attribute_accum, k->value.string.string, v->value.string.string);
@@ -79,7 +80,7 @@ void set_attribute_accum(std::unordered_map<std::string, attribute_op> &attribut
 	const char *s = strchr(arg, ':');
 	if (s == NULL) {
 		fprintf(stderr, "-E%s option must be in the form -Ename:method\n", arg);
-		exit(EXIT_ARGS);
+		throw parseError(EXIT_ARGS);
 	}
 
 	std::string name = std::string(arg, s - arg);
@@ -172,7 +173,7 @@ static void preserve_attribute1(attribute_op const &op, std::string const &key, 
 
 	default:
 		fprintf(stderr, "can't happen: operation that isn't used by --accumulate-numeric-attributes\n");
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	full_keys.push_back(key_pool.pool(key));

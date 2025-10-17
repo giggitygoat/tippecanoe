@@ -70,11 +70,11 @@ long long addpool(struct memfile *poolfile, struct memfile *treefile, const char
 
 			if (memfile_write(poolfile, &type, 1, in_memory) < 0) {
 				perror("memfile write");
-				exit(EXIT_WRITE);
+				throw parseError(EXIT_WRITE);
 			}
 			if (memfile_write(poolfile, (void *) s, strlen(s) + 1, in_memory) < 0) {
 				perror("memfile write");
-				exit(EXIT_WRITE);
+				throw parseError(EXIT_WRITE);
 			}
 
 			if (in_memory) {
@@ -105,11 +105,11 @@ long long addpool(struct memfile *poolfile, struct memfile *treefile, const char
 		bool in_memory;
 		if (memfile_write(poolfile, &type, 1, in_memory) < 0) {
 			perror("memfile write");
-			exit(EXIT_WRITE);
+			throw parseError(EXIT_WRITE);
 		}
 		if (memfile_write(poolfile, (void *) s, strlen(s) + 1, in_memory) < 0) {
 			perror("memfile write");
-			exit(EXIT_WRITE);
+			throw parseError(EXIT_WRITE);
 		}
 		return off;
 	}
@@ -126,11 +126,11 @@ long long addpool(struct memfile *poolfile, struct memfile *treefile, const char
 	bool in_memory = false;
 	if (memfile_write(poolfile, &type, 1, in_memory) < 0) {
 		perror("memfile write");
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 	if (memfile_write(poolfile, (void *) s, strlen(s) + 1, in_memory) < 0) {
 		perror("memfile write");
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 	if (in_memory) {
 		dedup[hash_off] = off;
@@ -155,7 +155,7 @@ long long addpool(struct memfile *poolfile, struct memfile *treefile, const char
 	long long p = treefile->off;
 	if (memfile_write(treefile, &tsp, sizeof(struct stringpool), in_memory) < 0) {
 		perror("memfile write");
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 
 	if (ssp == -1) {

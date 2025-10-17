@@ -44,23 +44,23 @@ void dir_write_tile(const char *outdir, int z, int tx, int ty, std::string const
 	struct stat st;
 	if (stat(newdir.c_str(), &st) == 0) {
 		fprintf(stderr, "Can't write tile to already existing %s\n", newdir.c_str());
-		exit(EXIT_EXISTS);
+		throw parseError(EXIT_EXISTS);
 	}
 
 	FILE *fp = fopen(newdir.c_str(), "wb");
 	if (fp == NULL) {
 		fprintf(stderr, "%s: %s\n", newdir.c_str(), strerror(errno));
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 
 	if (fwrite(pbf.c_str(), sizeof(char), pbf.size(), fp) != pbf.size()) {
 		fprintf(stderr, "%s: %s\n", newdir.c_str(), strerror(errno));
-		exit(EXIT_WRITE);
+		throw parseError(EXIT_WRITE);
 	}
 
 	if (fclose(fp) != 0) {
 		fprintf(stderr, "%s: %s\n", newdir.c_str(), strerror(errno));
-		exit(EXIT_CLOSE);
+		throw parseError(EXIT_CLOSE);
 	}
 }
 
@@ -96,7 +96,7 @@ void check_dir(const char *dir, char **argv, bool force, bool forcetable) {
 			fprintf(stderr, "%s: Tileset \"%s\" already exists. You can use --force if you want to delete the old tileset.\n", argv[0], dir);
 			fprintf(stderr, "%s: %s: file exists\n", argv[0], meta.c_str());
 			if (!forcetable) {
-				exit(EXIT_EXISTS);
+				throw parseError(EXIT_EXISTS);
 			}
 		}
 	}
@@ -114,11 +114,11 @@ void check_dir(const char *dir, char **argv, bool force, bool forcetable) {
 		if (force) {
 			if (unlink(fn.c_str()) != 0) {
 				perror(fn.c_str());
-				exit(EXIT_UNLINK);
+				throw parseError(EXIT_UNLINK);
 			}
 		} else {
 			fprintf(stderr, "%s: file exists\n", fn.c_str());
-			exit(EXIT_EXISTS);
+			throw parseError(EXIT_EXISTS);
 		}
 	}
 }
@@ -137,7 +137,7 @@ std::vector<zxy> enumerate_dirtiles(const char *fname, int minzoom, int maxzoom)
 				DIR *d2 = opendir(z.c_str());
 				if (d2 == NULL) {
 					perror(z.c_str());
-					exit(EXIT_OPEN);
+					throw parseError(EXIT_OPEN);
 				}
 
 				struct dirent *dp2;
@@ -149,7 +149,7 @@ std::vector<zxy> enumerate_dirtiles(const char *fname, int minzoom, int maxzoom)
 						DIR *d3 = opendir(x.c_str());
 						if (d3 == NULL) {
 							perror(x.c_str());
-							exit(EXIT_OPEN);
+							throw parseError(EXIT_OPEN);
 						}
 
 						struct dirent *dp3;
@@ -191,7 +191,7 @@ void dir_erase_zoom(const char *fname, int zoom) {
 				DIR *d2 = opendir(z.c_str());
 				if (d2 == NULL) {
 					perror(z.c_str());
-					exit(EXIT_OPEN);
+					throw parseError(EXIT_OPEN);
 				}
 
 				struct dirent *dp2;
@@ -202,7 +202,7 @@ void dir_erase_zoom(const char *fname, int zoom) {
 						DIR *d3 = opendir(x.c_str());
 						if (d3 == NULL) {
 							perror(x.c_str());
-							exit(EXIT_OPEN);
+							throw parseError(EXIT_OPEN);
 						}
 
 						struct dirent *dp3;
@@ -211,7 +211,7 @@ void dir_erase_zoom(const char *fname, int zoom) {
 								std::string y = x + "/" + dp3->d_name;
 								if (unlink(y.c_str()) != 0) {
 									perror(y.c_str());
-									exit(EXIT_UNLINK);
+									throw parseError(EXIT_UNLINK);
 								}
 							}
 						}
@@ -234,11 +234,11 @@ sqlite3 *dirmeta2tmp(const char *fname) {
 
 	if (sqlite3_open("", &db) != SQLITE_OK) {
 		fprintf(stderr, "Temporary db: %s\n", sqlite3_errmsg(db));
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 	if (sqlite3_exec(db, "CREATE TABLE metadata (name text, value text);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "Create metadata table: %s\n", err);
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	std::string name = fname;
@@ -252,12 +252,12 @@ sqlite3 *dirmeta2tmp(const char *fname) {
 		json_object *o = json_read_tree(jp);
 		if (o == NULL) {
 			fprintf(stderr, "%s: metadata parsing error: %s\n", name.c_str(), jp->error);
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		if (o->type != JSON_HASH) {
 			fprintf(stderr, "%s: bad metadata format\n", name.c_str());
-			exit(EXIT_JSON);
+			throw parseError(EXIT_JSON);
 		}
 
 		for (size_t i = 0; i < o->value.object.length; i++) {
@@ -295,7 +295,7 @@ void dir_write_metadata(const char *outdir, const metadata &m) {
 		FILE *fp = fopen(metadata.c_str(), "w");
 		if (fp == NULL) {
 			perror(metadata.c_str());
-			exit(EXIT_OPEN);
+			throw parseError(EXIT_OPEN);
 		}
 
 		json_writer state(fp);

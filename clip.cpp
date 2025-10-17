@@ -47,7 +47,7 @@ drawvec simple_clip_poly(drawvec &geom, long long minx, long long miny, long lon
 			if (tmp.size() > 0) {
 				if (tmp[0].first != tmp[tmp.size() - 1].first || tmp[0].second != tmp[tmp.size() - 1].second) {
 					fprintf(stderr, "Internal error: Polygon ring not closed\n");
-					exit(EXIT_FAILURE);
+					throw parseError(EXIT_FAILURE);
 				}
 			}
 			for (size_t k = 0; k < tmp.size(); k++) {
@@ -61,7 +61,7 @@ drawvec simple_clip_poly(drawvec &geom, long long minx, long long miny, long lon
 			i = j - 1;
 		} else {
 			fprintf(stderr, "Unexpected operation in polygon %d\n", (int) geom[i].op);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 
@@ -247,7 +247,7 @@ static void decode_clipped(mapbox::geometry::multi_polygon<long long> &t, drawve
 
 			if ((j == 0 && area < 0) || (j != 0 && area > 0)) {
 				fprintf(stderr, "Ring area has wrong sign: %f for %zu\n", area, j);
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			}
 
 			for (size_t k = 0; k < ring.size(); k++) {
@@ -363,7 +363,7 @@ drawvec clean_or_clip_poly(drawvec &geom, int z, int buffer, bool clip, bool try
 
 			fclose(f);
 			fprintf(stderr, "Internal error: Polygon cleaning failed. Log in /tmp/wagyu.log\n");
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 
 		if (scale != 1) {
@@ -440,7 +440,7 @@ drawvec clip_poly_poly(drawvec const &geom, drawvec const &bounds) {
 			wagyu.execute(mapbox::geometry::wagyu::clip_type_intersection, result, mapbox::geometry::wagyu::fill_type_positive, mapbox::geometry::wagyu::fill_type_positive);
 		} catch (std::runtime_error &e) {
 			fprintf(stderr, "Internal error: Polygon clipping failed\n");
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 
@@ -636,7 +636,7 @@ double get_area_scaled(const drawvec &geom, size_t i, size_t j) {
 	}
 
 	fprintf(stderr, "get_area_scaled: can't happen\n");
-	exit(EXIT_IMPOSSIBLE);
+	throw parseError(EXIT_IMPOSSIBLE);
 }
 
 double get_area(const drawvec &geom, size_t i, size_t j) {
@@ -755,7 +755,7 @@ static bool inside(std::pair<double, double> d, int edge, long long minx, long l
 	}
 
 	fprintf(stderr, "internal error inside\n");
-	exit(EXIT_FAILURE);
+	throw parseError(EXIT_FAILURE);
 }
 
 static std::pair<double, double> intersect(std::pair<double, double> a, std::pair<double, double> b, int edge, long long minx, long long miny, long long maxx, long long maxy) {
@@ -774,7 +774,7 @@ static std::pair<double, double> intersect(std::pair<double, double> a, std::pai
 	}
 
 	fprintf(stderr, "internal error intersecting\n");
-	exit(EXIT_FAILURE);
+	throw parseError(EXIT_FAILURE);
 }
 
 // http://en.wikipedia.org/wiki/Sutherland%E2%80%93Hodgman_algorithm
@@ -911,7 +911,7 @@ void douglas_peucker(drawvec &geom, int start, int n, double e, size_t kept, siz
 
 	if (!geom[start + 0].necessary || !geom[start + n - 1].necessary) {
 		fprintf(stderr, "endpoints not marked necessary\n");
-		exit(EXIT_IMPOSSIBLE);
+		throw parseError(EXIT_IMPOSSIBLE);
 	}
 
 	int prev = 0;
@@ -1238,11 +1238,11 @@ std::string overzoom(std::vector<input_tile> const &tiles, int nz, int nx, int n
 			bool was_compressed;
 			if (!tile.decode(t.tile, was_compressed)) {
 				fprintf(stderr, "Couldn't parse tile %d/%u/%u\n", t.z, t.x, t.y);
-				exit(EXIT_MVT);
+				throw parseError(EXIT_MVT);
 			}
 		} catch (std::exception const &e) {
 			fprintf(stderr, "PBF decoding error in tile %d/%u/%u\n", t.z, t.x, t.y);
-			exit(EXIT_PROTOBUF);
+			throw parseError(EXIT_PROTOBUF);
 		}
 
 		source_tile out;
@@ -1893,7 +1893,7 @@ drawvec fix_polygon(const drawvec &geom, bool use_winding, bool reverse_winding)
 			outer = 0;
 		} else {
 			fprintf(stderr, "Internal error: polygon ring begins with %d, not moveto\n", geom[i].op);
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 

@@ -26,7 +26,7 @@ struct json_writer {
 		if (state.size() > 0) {
 			if (state.size() != 1 || state[0] != JSON_WRITE_TOP) {
 				fprintf(stderr, "JSON not closed at end\n");
-				exit(EXIT_FAILURE);
+				throw parseError(EXIT_FAILURE);
 			}
 		}
 	}

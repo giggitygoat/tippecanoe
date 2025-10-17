@@ -196,7 +196,7 @@ struct std::hash<mvt_value> {
 
 		default:
 			fprintf(stderr, "mvt_value hash can't happen\n");
-			exit(EXIT_IMPOSSIBLE);
+			throw parseError(EXIT_IMPOSSIBLE);
 		}
 	}
 };

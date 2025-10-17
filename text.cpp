@@ -135,7 +135,7 @@ int integer_zoom(std::string where, std::string text) {
 	double d = atof(text.c_str());
 	if (!std::isfinite(d) || d != floor(d) || d < 0 || d > 32) {
 		fprintf(stderr, "%s: Expected integer zoom level in \"tippecanoe\" GeoJSON extension, not %s\n", where.c_str(), text.c_str());
-		exit(EXIT_JSON);
+		throw parseError(EXIT_JSON);
 	}
 	return d;
 }
@@ -182,7 +182,7 @@ char *dtoa_milo(double val) {
 	char *dup = strdup(s.c_str());
 	if (dup == NULL) {
 		perror("strdup");
-		exit(EXIT_MEMORY);
+		throw parseError(EXIT_MEMORY);
 	}
 	return dup;
 }
@@ -194,7 +194,7 @@ std::vector<std::string> read_unidecode(const char *fname) {
 	FILE *f = fopen(fname, "rb");
 	if (f == NULL) {
 		perror(fname);
-		exit(EXIT_OPEN);
+		throw parseError(EXIT_OPEN);
 	}
 
 	std::string buf;

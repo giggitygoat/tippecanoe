@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <vector>
 #include <string>
+#include "errors.hpp"
 
 #define MAX_MEMORY (1024 * 1024 * 1024)	 // 1 GB
 
@@ -78,12 +79,12 @@ void fqsort(std::vector<FILE *> &inputs, size_t width, int (*cmp)(const void *, 
 		fp1 = fdopen(fd1, "w+b");
 		if (fp1 == NULL) {
 			perror(t1.c_str());
-			exit(EXIT_FAILURE);
+			throw parseError(EXIT_FAILURE);
 		}
 		fp2 = fdopen(fd2, "w+b");
 		if (fp2 == NULL) {
 			perror(t2.c_str());
-			exit(EXIT_FAILURE);
+			throw parseError(EXIT_FAILURE);
 		}
 
 		fwrite((void *) buf.c_str(), sizeof(char), pivot_off, fp1);

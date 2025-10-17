@@ -35,7 +35,7 @@ void usage(char **argv) {
 	fprintf(stderr, "to create tile nz/nx/ny from tile oz/ox/oy\n");
 	fprintf(stderr, "Usage: %s -o newtile.pbf.gz -t nz/nx/ny tile.pbf.gz oz/ox/oy tile2.pbf.gz oz2/ox2/oy2\n", argv[0]);
 	fprintf(stderr, "to create tile nz/nx/ny from tiles oz/ox/oy and oz2/ox2/oy2\n");
-	exit(EXIT_FAILURE);
+	throw parseError(EXIT_FAILURE);
 }
 
 std::string read_json_file(const char *fname) {
@@ -44,7 +44,7 @@ std::string read_json_file(const char *fname) {
 	FILE *f = fopen(fname, "r");
 	if (f == NULL) {
 		perror(optarg);
-		exit(EXIT_OPEN);
+		throw parseError(EXIT_OPEN);
 	}
 
 	char buf[2000];
@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
 			FILE *f = fopen(s.tile.c_str(), "rb");
 			if (f == NULL) {
 				perror(s.tile.c_str());
-				exit(EXIT_FAILURE);
+				throw parseError(EXIT_FAILURE);
 			}
 
 			while ((len = fread(buf, sizeof(char), 1000, f)) > 0) {
@@ -270,7 +270,7 @@ int main(int argc, char **argv) {
 	FILE *f = fopen(outfile, "wb");
 	if (f == NULL) {
 		perror(outfile);
-		exit(EXIT_FAILURE);
+		throw parseError(EXIT_FAILURE);
 	}
 
 	fwrite(out.c_str(), sizeof(char), out.size(), f);

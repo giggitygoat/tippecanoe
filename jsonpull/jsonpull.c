@@ -23,7 +23,7 @@ json_pull *json_begin(ssize_t (*read)(struct json_pull *, char *buffer, size_t n
 	json_pull *j = malloc(sizeof(json_pull));
 	if (j == NULL) {
 		perror("Out of memory");
-		exit(EXIT_FAILURE);
+		return NULL;
 	}
 
 	j->error = NULL;
@@ -39,15 +39,24 @@ json_pull *json_begin(ssize_t (*read)(struct json_pull *, char *buffer, size_t n
 	j->buffer = malloc(BUFFER);
 	if (j->buffer == NULL) {
 		perror("Out of memory");
-		exit(EXIT_FAILURE);
+		free(j);
+		return NULL;
 	}
 
 	j->number_buffer = malloc(sizeof(struct string));
 	if (j->number_buffer == NULL) {
 		perror("Out of memory");
-		exit(EXIT_FAILURE);
+		free(j->buffer);
+		free(j);
+		return NULL;
 	}
 	string_init(j->number_buffer);
+	if (j->number_buffer->buf == NULL) {
+		free(j->number_buffer);
+		free(j->buffer);
+		free(j);
+		return NULL;
+	}
 
 	return j;
 }
@@ -128,7 +137,7 @@ static json_object *fabricate_object(json_pull *jp, json_object *parent, json_ty
 	json_object *o = malloc(sizeof(struct json_object));
 	if (o == NULL) {
 		perror("Out of memory");
-		exit(EXIT_FAILURE);
+		return NULL;
 	}
 	o->type = type;
 	o->parent = parent;
@@ -156,12 +165,14 @@ static json_object *add_object(json_pull *j, json_type type) {
 				if (SIZE_FOR(c->value.array.length + 1, sizeof(json_object *)) != SIZE_FOR(c->value.array.length, sizeof(json_object *))) {
 					if (SIZE_FOR(c->value.array.length + 1, sizeof(json_object *)) < SIZE_FOR(c->value.array.length, sizeof(json_object *))) {
 						fprintf(stderr, "Array size overflow\n");
-						exit(EXIT_FAILURE);
+						free(o);
+						return NULL;
 					}
 					c->value.array.array = realloc(c->value.array.array, SIZE_FOR(c->value.array.length + 1, sizeof(json_object *)));
 					if (c->value.array.array == NULL) {
 						perror("Out of memory");
-						exit(EXIT_FAILURE);
+						free(o);
+						return NULL;
 					}
 				}
 
@@ -186,13 +197,15 @@ static json_object *add_object(json_pull *j, json_type type) {
 				if (SIZE_FOR(c->value.object.length + 1, sizeof(json_object *)) != SIZE_FOR(c->value.object.length, sizeof(json_object *))) {
 					if (SIZE_FOR(c->value.object.length + 1, sizeof(json_object *)) < SIZE_FOR(c->value.object.length, sizeof(json_object *))) {
 						fprintf(stderr, "Hash size overflow\n");
-						exit(EXIT_FAILURE);
+						free(o);
+						return NULL;
 					}
 					c->value.object.keys = realloc(c->value.object.keys, SIZE_FOR(c->value.object.length + 1, sizeof(json_object *)));
 					c->value.object.values = realloc(c->value.object.values, SIZE_FOR(c->value.object.length + 1, sizeof(json_object *)));
 					if (c->value.object.keys == NULL || c->value.object.values == NULL) {
 						perror("Out of memory");
-						exit(EXIT_FAILURE);
+						free(o);
+						return NULL;
 					}
 				}
 
@@ -239,24 +252,28 @@ static void string_init(struct string *s) {
 	s->buf = malloc(s->nalloc);
 	if (s->buf == NULL) {
 		perror("Out of memory");
-		exit(EXIT_FAILURE);
+		return; // Caller will handle the NULL buf
 	}
 	s->n = 0;
 	s->buf[0] = '\0';
 }
 
 static void string_append(struct string *s, char c) {
+	if (s->buf == NULL) return; // Already failed
+	
 	if (s->n + 2 >= s->nalloc) {
 		size_t prev = s->nalloc;
 		s->nalloc += 500;
 		if (s->nalloc <= prev) {
 			fprintf(stderr, "String size overflowed\n");
-			exit(EXIT_FAILURE);
+			free(s->buf);
+			s->buf = NULL;
+			return;
 		}
 		s->buf = realloc(s->buf, s->nalloc);
 		if (s->buf == NULL) {
 			perror("Out of memory");
-			exit(EXIT_FAILURE);
+			return;
 		}
 	}
 
@@ -265,6 +282,8 @@ static void string_append(struct string *s, char c) {
 }
 
 static void string_append_string(struct string *s, char *add) {
+	if (s->buf == NULL) return; // Already failed
+	
 	size_t len = strlen(add);
 
 	if (s->n + len + 1 >= s->nalloc) {
@@ -272,12 +291,14 @@ static void string_append_string(struct string *s, char *add) {
 		s->nalloc += 500 + len;
 		if (s->nalloc <= prev) {
 			fprintf(stderr, "String size overflowed\n");
-			exit(EXIT_FAILURE);
+			free(s->buf);
+			s->buf = NULL;
+			return;
 		}
 		s->buf = realloc(s->buf, s->nalloc);
 		if (s->buf == NULL) {
 			perror("Out of memory");
-			exit(EXIT_FAILURE);
+			return;
 		}
 	}
 

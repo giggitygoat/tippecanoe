@@ -44,26 +44,28 @@
 #include "geometry.hpp"
 #include "thread.hpp"
 #include "platform.hpp"
+#include "main.hpp"
 
 int pk = false;
 int pC = false;
 int pg = false;
 int pe = false;
-size_t CPUS;
-int quiet = false;
+
+// Reference global variables from main.cpp
+extern size_t CPUS;
+extern int quiet;
+extern std::vector<std::string> unidecode_data;
+
 int maxzoom = 32;
 int minzoom = 0;
 std::map<std::string, std::string> renames;
 bool exclude_all = false;
 bool exclude_all_tile_attributes = false;
-std::vector<std::string> unidecode_data;
 
 bool want_overzoom = false;
 int buffer = 5;
 
-bool progress_time() {
-	return false;
-}
+
 
 struct stats {
 	int minzoom = 0;
@@ -104,11 +106,11 @@ void append_tile(std::string message, int z, unsigned x, unsigned y, std::map<st
 	try {
 		if (!tile.decode(message, was_compressed)) {
 			fprintf(stderr, "Couldn't decompress tile %d/%u/%u\n", z, x, y);
-			exit(EXIT_MVT);
+			throw parseError(EXIT_MVT);
 		}
 	} catch (std::exception const &e) {
 		fprintf(stderr, "PBF decoding error in tile %d/%u/%u\n", z, x, y);
-		exit(EXIT_MVT);
+		throw parseError(EXIT_MVT);
 	}
 
 	std::shared_ptr<std::string> tile_stringpool = std::make_shared<std::string>();
@@ -501,11 +503,11 @@ struct tileset_reader {
 
 			if (pmtiles_map == MAP_FAILED) {
 				perror("mmap in decode");
-				exit(EXIT_MEMORY);
+				throw parseError(EXIT_MEMORY);
 			}
 			if (::close(pmtiles_fd) != 0) {
 				perror("close");
-				exit(EXIT_CLOSE);
+				throw parseError(EXIT_CLOSE);
 			}
 
 			pmtiles_entries = pmtiles_entries_tms(pmtiles_map, minzoom, maxzoom);
@@ -513,13 +515,13 @@ struct tileset_reader {
 		} else {
 			if (sqlite3_open(fname, &db) != SQLITE_OK) {
 				fprintf(stderr, "%s: %s\n", fname, sqlite3_errmsg(db));
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 
 			char *err = NULL;
 			if (sqlite3_exec(db, "PRAGMA integrity_check;", NULL, NULL, &err) != SQLITE_OK) {
 				fprintf(stderr, "%s: integrity_check: %s\n", fname, err);
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 
 			const char *sql = "SELECT zoom_level, tile_column, tile_row, tile_data from tiles order by zoom_level, tile_column, tile_row;";
@@ -527,7 +529,7 @@ struct tileset_reader {
 
 			if (sqlite3_prepare_v2(db, sql, -1, &query, NULL) != SQLITE_OK) {
 				fprintf(stderr, "%s: select failed: %s\n", fname, sqlite3_errmsg(db));
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 
 			stmt = query;
@@ -572,7 +574,7 @@ struct tileset_reader {
 		if (done) {
 			if (!want_overzoom) {
 				fprintf(stderr, "overzoom advance called without -O\n");
-				exit(EXIT_IMPOSSIBLE);
+				throw parseError(EXIT_IMPOSSIBLE);
 			}
 
 			if (overzoomed_tiles.size() == 0) {
@@ -706,7 +708,7 @@ struct tileset_reader {
 			sqlite3_stmt *query;
 			if (sqlite3_prepare_v2(db, sql, -1, &query, NULL) != SQLITE_OK) {
 				fprintf(stderr, "%s: select failed: %s\n", name.c_str(), sqlite3_errmsg(db));
-				exit(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE);
 			}
 
 			sqlite3_bind_int(query, 1, tile.z);
@@ -741,11 +743,11 @@ struct tileset_reader {
 			bool was_compressed;
 			if (!content.decode(source, was_compressed)) {
 				fprintf(stderr, "Couldn't parse tile %lld/%lld/%lld\n", tile.z, tile.x, tile.y);
-				exit(EXIT_MVT);
+				throw parseError(EXIT_MVT);
 			}
 		} catch (std::exception const &e) {
 			fprintf(stderr, "PBF decoding error in tile %lld/%lld/%lld\n", tile.z, tile.x, tile.y);
-			exit(EXIT_PROTOBUF);
+			throw parseError(EXIT_PROTOBUF);
 		}
 
 		return content;
@@ -931,7 +933,7 @@ void dispatch_tasks(std::map<zxy, std::vector<std::string>> &tasks, std::vector<
 	for (size_t i = 0; i < CPUS; i++) {
 		if (thread_create(&pthreads[i], NULL, join_worker, &args[i]) != 0) {
 			perror("pthread_create");
-			exit(EXIT_PTHREAD);
+			throw parseError(EXIT_PTHREAD);
 		}
 	}
 
@@ -1241,7 +1243,7 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 		// Closes either real r->db or temp mirror of metadata.json
 		if (sqlite3_close(r->db) != SQLITE_OK) {
 			fprintf(stderr, "Could not close database: %s\n", sqlite3_errmsg(r->db));
-			exit(EXIT_CLOSE);
+			throw parseError(EXIT_CLOSE);
 		}
 
 		delete r;
@@ -1250,10 +1252,10 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 
 void usage(char **argv) {
 	fprintf(stderr, "Usage: %s [-f] [-i] [-pk] [-pC] [-c joins.csv] [-X] [-x exclude ...] [-y include ...] [-r inputfile.txt ] -o new.mbtiles source.mbtiles ...\n", argv[0]);
-	exit(EXIT_ARGS);
+	throw parseError(EXIT_ARGS);
 }
 
-int main(int argc, char **argv) {
+int tile_join_main(int argc, char **argv) {
 	char *out_mbtiles = NULL;
 	char *out_dir = NULL;
 	sqlite3 *outdb = NULL;
@@ -1279,7 +1281,7 @@ int main(int argc, char **argv) {
 
 	if (sqlite3_config(SQLITE_CONFIG_SERIALIZED) != SQLITE_OK) {
 		fprintf(stderr, "Could not enable sqlite3 serialized multithreading\n");
-		exit(EXIT_SQLITE);
+		throw parseError(EXIT_SQLITE);
 	}
 
 	std::vector<std::string> header;
@@ -1419,14 +1421,14 @@ int main(int argc, char **argv) {
 				pe = true;
 			} else {
 				fprintf(stderr, "%s: Unknown option for -p%s\n", argv[0], optarg);
-				exit(EXIT_ARGS);
+				throw parseError(EXIT_ARGS);
 			}
 			break;
 
 		case 'c':
 			if (csv != NULL) {
 				fprintf(stderr, "Only one -c for now\n");
-				exit(EXIT_ARGS);
+				throw parseError(EXIT_ARGS);
 			}
 
 			csv = optarg;
@@ -1458,7 +1460,7 @@ int main(int argc, char **argv) {
 			char *cp = strchr(optarg, ':');
 			if (cp == NULL || cp == optarg) {
 				fprintf(stderr, "%s: -R requires old:new\n", argv[0]);
-				exit(EXIT_ARGS);
+				throw parseError(EXIT_ARGS);
 			}
 			std::string before = std::string(optarg).substr(0, cp - optarg);
 			std::string after = std::string(cp + 1);
@@ -1509,7 +1511,7 @@ int main(int argc, char **argv) {
 				exclude_all_tile_attributes = true;
 			} else {
 				fprintf(stderr, "%s: Unrecognized option --%s\n", argv[0], opt);
-				exit(EXIT_ARGS);
+				throw parseError(EXIT_ARGS);
 			}
 			break;
 		}
@@ -1535,12 +1537,12 @@ int main(int argc, char **argv) {
 
 	if (minzoom > maxzoom) {
 		fprintf(stderr, "%s: Minimum zoom -Z%d cannot be greater than maxzoom -z%d\n", argv[0], minzoom, maxzoom);
-		exit(EXIT_ARGS);
+		throw parseError(EXIT_ARGS);
 	}
 
 	if (buffer < 0) {
 		fprintf(stderr, "%s: buffer cannot be less than 0\n", argv[0]);
-		exit(EXIT_ARGS);
+		throw parseError(EXIT_ARGS);
 	}
 
 	if (out_mbtiles != NULL) {
