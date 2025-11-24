@@ -48,6 +48,7 @@
 #include "attribute.hpp"
 #include "thread.hpp"
 #include "shared_borders.hpp"
+#include "tippecanoe_ffi.h"
 
 extern "C" {
 #include "jsonpull/jsonpull.h"
@@ -1112,6 +1113,7 @@ static serial_feature next_feature(decompressor *geoms, std::atomic<long long> *
 			if (logger.json_enabled && progress_time()) {
 				logger.progress_tile(progress);
 			}
+			
 			*oprogress = progress;
 		}
 
@@ -2506,7 +2508,6 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 		mvt_tile tile;
 		size_t feature_count = 0;
-
 		for (auto layer_iterator = layers.begin(); layer_iterator != layers.end(); ++layer_iterator) {
 			std::vector<std::shared_ptr<serial_feature>> &layer_features = layer_iterator->second.features;
 			feature_count += layer_features.size();
@@ -2587,8 +2588,10 @@ long long write_tile(decompressor *geoms, std::atomic<long long> *geompos_in, ch
 
 		size_t passes = pass + 1;
 		double progress = floor(((((*geompos_in + *along - alongminus) / (double) todo) + pass) / passes + z) / (maxzoom + 1) * 1000) / 10;
+		report_progress(progress);
 		if (progress >= oprogress + 0.1) {
 			if (!quiet && !quiet_progress && progress_time()) {
+				
 				fprintf(stderr, "  %3.1f%%  %d/%u/%u  \r", progress, z, tx, ty);
 				fflush(stderr);
 			}
@@ -3269,9 +3272,10 @@ int traverse_zooms(int *geomfd, off_t *geom_size, char *global_stringpool, std::
 
 			bool again = false;
 			bool extend_zooms = false;
+			double progress = 1.0;
 			for (size_t thread = 0; thread < threads; thread++) {
 				void *retval;
-
+				
 				if (pthread_join(pthreads[thread], &retval) != 0) {
 					perror("pthread_join");
 				}

@@ -3,6 +3,7 @@
 
 #include "pmtiles/pmtiles.hpp"
 #include "mbtiles.hpp"
+#include "../tippecanoe_ffi.h"
 
 bool pmtiles_has_suffix(const char *filename);
 void check_pmtiles(const char *filename, char **argv, bool forcetable);

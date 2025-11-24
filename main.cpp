@@ -58,6 +58,8 @@
 #include "serial.hpp"
 #include "options.hpp"
 #include "mvt.hpp"
+// Extern progress callback set from FFI layer (see tippecanoe_ffi.c)
+extern void (*progress_callback)(unsigned int *);
 #include "dirtiles.hpp"
 #include "evaluator.hpp"
 #include "text.hpp"
@@ -2979,6 +2981,8 @@ void parse_json_source(const char *arg, struct source &src) {
 	json_end(jp);
 }
 
+// Standard-compliant main signature. Progress callback is accessed via
+// the global extern pointer `progress_callback` set through FFI.
 int main(int argc, char **argv) {
 #ifdef MTRACE
 	mtrace();

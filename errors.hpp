@@ -28,8 +28,12 @@
 
 // avoid 124, 125, 126, 127, 137, which are used by GNU timeout
 
-inline std::runtime_error parseError(int code) {
-    return std::runtime_error("Tippecanoe error with code " + std::to_string(code));
+inline std::runtime_error parseError(int code, const std::string& message = "") {
+    std::string error_msg = "Tippecanoe error with code " + std::to_string(code);
+    if (!message.empty()) {
+        error_msg += ": " + message;
+    }
+    return std::runtime_error(error_msg);
 }
 
 #endif

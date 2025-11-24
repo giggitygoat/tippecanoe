@@ -364,7 +364,7 @@ void join_csv(json_object *j) {
 					vo->value.number.large_unsigned = 0;
 					vo->value.number.large_signed = 0;
 				} else {
-					abort();
+					//abort();
 				}
 
 				properties->value.object.keys[properties->value.object.length] = ko;

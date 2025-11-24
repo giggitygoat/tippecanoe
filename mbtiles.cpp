@@ -21,6 +21,7 @@
 #include "write_json.hpp"
 #include "version.hpp"
 #include "errors.hpp"
+#include "tippecanoe_ffi.h"
 
 size_t max_tilestats_attributes = 1000;
 size_t max_tilestats_sample_values = 1000;
@@ -838,6 +839,7 @@ std::map<std::string, layermap_entry> merge_layermaps(std::vector<std::map<std::
 	std::map<std::string, layermap_entry> out;
 
 	for (size_t i = 0; i < maps.size(); i++) {
+		
 		for (auto map = maps[i].begin(); map != maps[i].end(); ++map) {
 			if (map->second.points + map->second.lines + map->second.polygons + map->second.retain == 0) {
 				continue;

@@ -201,7 +201,6 @@ void mbtiles_map_image_to_pmtiles(char *fname, metadata m, bool tile_compression
 		}
 
 		std::ofstream tmp_ostream;
-
 		tmp_ostream.open(tmpname.c_str(), std::ios::out | std::ios::binary);
 
 		int idx = 0;

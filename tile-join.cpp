@@ -45,6 +45,8 @@
 #include "thread.hpp"
 #include "platform.hpp"
 #include "main.hpp"
+#include "../tippecanoe_ffi.h"
+
 
 int pk = false;
 int pC = false;
@@ -482,10 +484,19 @@ struct tileset_reader {
 	std::vector<zxy> dirtiles;
 	std::string dirbase;
 	std::string name;
-
+	unsigned long long total_tiles = 0;
 	// for iterating pmtiles
 	char *pmtiles_map = NULL;
 	std::vector<pmtiles::entry_zxy> pmtiles_entries;
+
+	static int count_callback(void *ptr, int argc, char **argv, char **azColName) {
+		unsigned long long *total = (unsigned long long *)ptr;
+		// argv[0] contains the result of "count(*)" as a string
+		if (argc > 0 && argv[0]) {
+			*total = std::stoull(argv[0]);
+		}
+		return 0;
+	}
 
 	tileset_reader(const char *fname) {
 		name = fname;
@@ -497,6 +508,7 @@ struct tileset_reader {
 
 			dirtiles = enumerate_dirtiles(fname, minzoom, maxzoom);
 			dirbase = fname;
+			total_tiles = dirtiles.size();
 		} else if (pmtiles_has_suffix(fname)) {
 			int pmtiles_fd = open(fname, O_RDONLY | O_CLOEXEC);
 			pmtiles_map = (char *) mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, pmtiles_fd, 0);
@@ -512,16 +524,23 @@ struct tileset_reader {
 
 			pmtiles_entries = pmtiles_entries_tms(pmtiles_map, minzoom, maxzoom);
 			std::reverse(pmtiles_entries.begin(), pmtiles_entries.end());
+			total_tiles = pmtiles_entries.size();
 		} else {
 			if (sqlite3_open(fname, &db) != SQLITE_OK) {
 				fprintf(stderr, "%s: %s\n", fname, sqlite3_errmsg(db));
-				throw parseError(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE, "Couldn't open database: " + std::string(fname));
 			}
 
 			char *err = NULL;
 			if (sqlite3_exec(db, "PRAGMA integrity_check;", NULL, NULL, &err) != SQLITE_OK) {
 				fprintf(stderr, "%s: integrity_check: %s\n", fname, err);
-				throw parseError(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE, "Database integrity check failed");
+			}
+
+			// Use sqlite3_exec with callback to set total_tiles
+			if (sqlite3_exec(db, "SELECT count(*) from tiles;", count_callback, &total_tiles, &err) != SQLITE_OK) {
+				fprintf(stderr, "Failed to count tiles in %s: %s\n", fname, err);
+				sqlite3_free(err);
 			}
 
 			const char *sql = "SELECT zoom_level, tile_column, tile_row, tile_data from tiles order by zoom_level, tile_column, tile_row;";
@@ -529,7 +548,7 @@ struct tileset_reader {
 
 			if (sqlite3_prepare_v2(db, sql, -1, &query, NULL) != SQLITE_OK) {
 				fprintf(stderr, "%s: select failed: %s\n", fname, sqlite3_errmsg(db));
-				throw parseError(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE, "Failed to prepare select statement");
 			}
 
 			stmt = query;
@@ -708,7 +727,7 @@ struct tileset_reader {
 			sqlite3_stmt *query;
 			if (sqlite3_prepare_v2(db, sql, -1, &query, NULL) != SQLITE_OK) {
 				fprintf(stderr, "%s: select failed: %s\n", name.c_str(), sqlite3_errmsg(db));
-				throw parseError(EXIT_SQLITE);
+				throw parseError(EXIT_SQLITE, "Failed to prepare select statement");
 			}
 
 			sqlite3_bind_int(query, 1, tile.z);
@@ -889,6 +908,7 @@ void *join_worker(void *v) {
 }
 
 void dispatch_tasks(std::map<zxy, std::vector<std::string>> &tasks, std::vector<std::map<std::string, layermap_entry>> &layermaps, sqlite3 *outdb, const char *outdir, std::vector<std::string> &header, std::map<std::string, std::vector<std::string>> &mapping, sqlite3 *db, std::set<std::string> &exclude, std::set<std::string> &include, int ifmatched, std::set<std::string> &keep_layers, std::set<std::string> &remove_layers, json_object *filter, struct tileset_reader *readers, double *minlat, double *minlon, double *maxlat, double *maxlon, double *minlon2, double *maxlon2) {
+	
 	pthread_t pthreads[CPUS];
 	std::vector<arg> args;
 
@@ -918,10 +938,11 @@ void dispatch_tasks(std::map<zxy, std::vector<std::string>> &tasks, std::vector<
 	// This isn't careful about distributing tasks evenly across CPUs,
 	// but, from testing, it actually takes a little longer to do
 	// the proper allocation than is saved by perfectly balanced threads.
+	
 	for (auto ai = tasks.begin(); ai != tasks.end(); ++ai) {
 		args[count].inputs.insert(*ai);
 		count = (count + 1) % CPUS;
-
+		
 		if (ai == tasks.begin()) {
 			if (!quiet) {
 				fprintf(stderr, "%lld/%lld/%lld  \r", ai->first.z, ai->first.x, ai->first.y);
@@ -929,19 +950,20 @@ void dispatch_tasks(std::map<zxy, std::vector<std::string>> &tasks, std::vector<
 			}
 		}
 	}
-
+	
 	for (size_t i = 0; i < CPUS; i++) {
 		if (thread_create(&pthreads[i], NULL, join_worker, &args[i]) != 0) {
 			perror("pthread_create");
 			throw parseError(EXIT_PTHREAD);
 		}
 	}
-
+	
 	for (size_t i = 0; i < CPUS; i++) {
 		void *retval;
 
 		if (pthread_join(pthreads[i], &retval) != 0) {
 			perror("pthread_join");
+			
 		}
 
 		*minlat = std::min(*minlat, args[i].minlat);
@@ -952,6 +974,7 @@ void dispatch_tasks(std::map<zxy, std::vector<std::string>> &tasks, std::vector<
 		*maxlon2 = std::max(*maxlon2, args[i].maxlon2);
 
 		for (auto ai = args[i].outputs.begin(); ai != args[i].outputs.end(); ++ai) {
+			
 			if (outdb != NULL) {
 				mbtiles_write_tile(outdb, ai->first.z, ai->first.x, ai->first.y, ai->second.data(), ai->second.size());
 			} else if (outdir != NULL) {
@@ -1052,7 +1075,7 @@ void handle_vector_layers(json_object *vector_layers, std::map<std::string, laye
 	}
 }
 
-void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry> &layermap, sqlite3 *outdb, const char *outdir, struct stats *st, std::vector<std::string> &header, std::map<std::string, std::vector<std::string>> &mapping, sqlite3 *db, std::set<std::string> &exclude, std::set<std::string> &include, int ifmatched, std::string &attribution, std::string &description, std::set<std::string> &keep_layers, std::set<std::string> &remove_layers, std::string &name, json_object *filter, std::map<std::string, std::string> &attribute_descriptions, std::string &generator_options, std::vector<strategy> *strategies) {
+void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry> &layermap, sqlite3 *outdb, const char *outdir, struct stats *st, std::vector<std::string> &header, std::map<std::string, std::vector<std::string>> &mapping, sqlite3 *db, std::set<std::string> &exclude, std::set<std::string> &include, int ifmatched, std::string &attribution, std::string &description, std::set<std::string> &keep_layers, std::set<std::string> &remove_layers, std::string &name, json_object *filter, std::map<std::string, std::string> &attribute_descriptions, std::string &generator_options, std::vector<strategy> *strategies, unsigned int total_tiles) {
 	std::vector<std::map<std::string, layermap_entry>> layermaps;
 	for (size_t i = 0; i < CPUS; i++) {
 		layermaps.push_back(std::map<std::string, layermap_entry>());
@@ -1065,8 +1088,13 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 	double maxlon = INT_MIN;
 	double minlon2 = INT_MAX;
 	double maxlon2 = INT_MIN;
-
+	
+	// Calculate total tiles from all readers in the chain
+	double tiles_processed = 0.0;
+	double total_tiles_double = (double) total_tiles;
+	print_double(total_tiles_double);
 	while (readers != NULL && !readers->all_done()) {
+		
 		std::pair<zxy, std::string> current = readers->current();
 
 		if (current.first.z >= minzoom && current.first.z <= maxzoom) {
@@ -1085,7 +1113,6 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 		readers->advance();
 
 		// pull the tileset_reader off the front of the queue for reordering
-
 		tileset_reader *r = readers;
 		readers = readers->next;
 		r->next = NULL;
@@ -1112,11 +1139,17 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 
 		r->next = *rr;
 		*rr = r;
+		double progress = std::min((tiles_processed / total_tiles_double) * 100.0, 100.0);
+		if(fmod(tiles_processed, 100.0) == 0 || progress == 100.0) {
+			report_progress(progress);
+		}
+		tiles_processed += 1.0;
 	}
 
 	dispatch_tasks(tasks, layermaps, outdb, outdir, header, mapping, db, exclude, include, ifmatched, keep_layers, remove_layers, filter, readers, &minlat, &minlon, &maxlat, &maxlon, &minlon2, &maxlon2);
-	layermap = merge_layermaps(layermaps);
 
+	layermap = merge_layermaps(layermaps);
+	
 	st->minlon = std::min(minlon, st->minlon);
 	st->maxlon = std::max(maxlon, st->maxlon);
 	st->minlat = std::min(minlat, st->minlat);
@@ -1250,23 +1283,44 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 	}
 }
 
-void usage(char **argv) {
+void usage(char **argv, int argc) {
 	fprintf(stderr, "Usage: %s [-f] [-i] [-pk] [-pC] [-c joins.csv] [-X] [-x exclude ...] [-y include ...] [-r inputfile.txt ] -o new.mbtiles source.mbtiles ...\n", argv[0]);
-	throw parseError(EXIT_ARGS);
+	std::string args_used = "Arguments used: ";
+
+	for (int i = 0; i < argc; i++) {
+		args_used += argv[i];
+		if (i < argc - 1) args_used += " ";
+	}
+	throw parseError(EXIT_ARGS, "Bad usage - " + args_used);
+}
+
+void atexit_handler_1() {
+	//throw parseError(10);
 }
 
 int tile_join_main(int argc, char **argv) {
+	
+	pk = false;
+    pC = false;
+    pg = false;
+    pe = false;
+    maxzoom = 32;
+    minzoom = 0;
+    renames.clear();
+    exclude_all = false;
+    exclude_all_tile_attributes = false;
+    want_overzoom = false;
+    buffer = 5;
+	std::atexit(atexit_handler_1);
 	char *out_mbtiles = NULL;
 	char *out_dir = NULL;
 	sqlite3 *outdb = NULL;
 	char *csv = NULL;
-	int force = 0;
+	int force = 1;
 	int ifmatched = 0;
 	int filearg = 0;
 	json_object *filter = NULL;
-
-	std::string join_sqlite_fname;
-
+    
 	struct tileset_reader *readers = NULL;
 
 	CPUS = get_num_avail_cpus();
@@ -1278,20 +1332,44 @@ int tile_join_main(int argc, char **argv) {
 	if (CPUS < 1) {
 		CPUS = 1;
 	}
-
-	if (sqlite3_config(SQLITE_CONFIG_SERIALIZED) != SQLITE_OK) {
-		fprintf(stderr, "Could not enable sqlite3 serialized multithreading\n");
-		throw parseError(EXIT_SQLITE);
+	
+	// Smart SQLite threading configuration
+	static bool sqlite_config_attempted = false;
+	if (!sqlite_config_attempted) {
+		sqlite_config_attempted = true;
+		
+		// Check current threading mode
+		int thread_mode = sqlite3_threadsafe();
+		if (thread_mode == 0) {
+			fprintf(stderr, "Warning: SQLite not compiled with thread safety support\n");
+		} else {
+			// Try to configure serialized mode
+			int config_result = sqlite3_config(SQLITE_CONFIG_SERIALIZED);
+			if (config_result == SQLITE_OK) {
+				if (!quiet) {
+					fprintf(stderr, "SQLite configured for serialized multithreading\n");
+				}
+			} else if (config_result == SQLITE_MISUSE) {
+				// SQLite already initialized - check what mode we're in
+				if (!quiet) {
+					fprintf(stderr, "SQLite already initialized (thread mode: %s)\n", 
+						thread_mode == 1 ? "serialized" : 
+						thread_mode == 2 ? "multithread" : "unknown");
+				}
+			} else {
+				fprintf(stderr, "Warning: Could not configure SQLite threading mode\n");
+			}
+		}
 	}
 
 	std::vector<std::string> header;
 	std::map<std::string, std::vector<std::string>> mapping;
 	sqlite3 *db = NULL;
 
-	std::set<std::string> exclude;
-	std::set<std::string> include;
-	std::set<std::string> keep_layers;
-	std::set<std::string> remove_layers;
+	std::set<std::string> exclude = {};
+	std::set<std::string> include = {};
+	std::set<std::string> keep_layers = {};
+	std::set<std::string> remove_layers = {};
 
 	std::string set_name, set_description, set_attribution;
 
@@ -1349,6 +1427,8 @@ int tile_join_main(int argc, char **argv) {
 	extern int optind;
 	extern char *optarg;
 	int i;
+
+	optind = 1; // reset for safety on multiple calls
 
 	std::string commandline = format_commandline(argc, argv);
 
@@ -1421,14 +1501,14 @@ int tile_join_main(int argc, char **argv) {
 				pe = true;
 			} else {
 				fprintf(stderr, "%s: Unknown option for -p%s\n", argv[0], optarg);
-				throw parseError(EXIT_ARGS);
+				throw parseError(EXIT_ARGS, "Bad -p option");
 			}
 			break;
 
 		case 'c':
 			if (csv != NULL) {
 				fprintf(stderr, "Only one -c for now\n");
-				throw parseError(EXIT_ARGS);
+				throw parseError(EXIT_ARGS, "Only one -c for now");
 			}
 
 			csv = optarg;
@@ -1460,7 +1540,7 @@ int tile_join_main(int argc, char **argv) {
 			char *cp = strchr(optarg, ':');
 			if (cp == NULL || cp == optarg) {
 				fprintf(stderr, "%s: -R requires old:new\n", argv[0]);
-				throw parseError(EXIT_ARGS);
+				throw parseError(EXIT_ARGS, "-R requires old:new");
 			}
 			std::string before = std::string(optarg).substr(0, cp - optarg);
 			std::string after = std::string(cp + 1);
@@ -1511,39 +1591,43 @@ int tile_join_main(int argc, char **argv) {
 				exclude_all_tile_attributes = true;
 			} else {
 				fprintf(stderr, "%s: Unrecognized option --%s\n", argv[0], opt);
-				throw parseError(EXIT_ARGS);
+				throw parseError(EXIT_ARGS, "Unrecognized option --" + std::string(opt));
 			}
 			break;
 		}
 
 		default:
-			usage(argv);
+			usage(argv, argc);
 		}
 	}
 
 	if ((argc - optind < 1) && (filearg == 0)) {
-		usage(argv);
+		usage(argv, argc);
 	}
 
 	if (out_mbtiles == NULL && out_dir == NULL) {
 		fprintf(stderr, "%s: must specify -o out.mbtiles or -e directory\n", argv[0]);
-		usage(argv);
+		throw std::runtime_error(("Bad output options - %s: must specify -o out.mbtiles or -e directory\n", argv[0]));
+
 	}
 
 	if (out_mbtiles != NULL && out_dir != NULL) {
 		fprintf(stderr, "%s: Options -o and -e cannot be used together\n", argv[0]);
-		usage(argv);
+		throw std::runtime_error(("Bad output options - %s: Options -o and -e cannot be used together\n", argv[0]));
+
 	}
 
 	if (minzoom > maxzoom) {
 		fprintf(stderr, "%s: Minimum zoom -Z%d cannot be greater than maxzoom -z%d\n", argv[0], minzoom, maxzoom);
-		throw parseError(EXIT_ARGS);
+		throw parseError(EXIT_ARGS, "Bad zoom range");
 	}
 
 	if (buffer < 0) {
 		fprintf(stderr, "%s: buffer cannot be less than 0\n", argv[0]);
-		throw parseError(EXIT_ARGS);
+		throw parseError(EXIT_ARGS, "Buffer cannot be less than 0");
 	}
+
+	
 
 	if (out_mbtiles != NULL) {
 		if (force) {
@@ -1554,7 +1638,7 @@ int tile_join_main(int argc, char **argv) {
 			}
 		}
 
-		outdb = mbtiles_open(out_mbtiles, argv, 0);
+		outdb = mbtiles_open(out_mbtiles, argv, 1);  // Use 1 instead of 0 to allow existing tables
 	}
 	if (out_dir != NULL) {
 		check_dir(out_dir, argv, force, false);
@@ -1568,14 +1652,17 @@ int tile_join_main(int argc, char **argv) {
 	std::string attribution;
 	std::string description;
 	std::string name;
-
+	unsigned int total_tiles = 0;
 	if (filearg == 0) {
+		std::string sources = "Reading from sources: " + std::to_string(argc);
 		for (i = optind; i < argc; i++) {
 			tileset_reader *r = begin_reading(argv[i]);
+			total_tiles += r->total_tiles;
 
 			// put the new tileset_reader in priority order
 			struct tileset_reader **rr;
 			for (rr = &readers; *rr != NULL; rr = &((*rr)->next)) {
+
 				if (*r < **rr) {
 					break;
 				}
@@ -1589,9 +1676,8 @@ int tile_join_main(int argc, char **argv) {
 	std::map<std::string, std::string> attribute_descriptions;
 	std::string generator_options;
 	std::vector<strategy> strategies;
-
-	decode(readers, layermap, outdb, out_dir, &st, header, mapping, db, exclude, include, ifmatched, attribution, description, keep_layers, remove_layers, name, filter, attribute_descriptions, generator_options, &strategies);
-
+	decode(readers, layermap, outdb, out_dir, &st, header, mapping, db, exclude, include, ifmatched, attribution, description, keep_layers, remove_layers, name, filter, attribute_descriptions, generator_options, &strategies, total_tiles);
+	
 	if (set_attribution.size() != 0) {
 		attribution = set_attribution;
 	}
@@ -1632,6 +1718,7 @@ int tile_join_main(int argc, char **argv) {
 
 	metadata m = make_metadata(name.c_str(), st.minzoom, st.maxzoom, st.minlat, st.minlon, st.maxlat, st.maxlon, st.minlat2, st.minlon2, st.maxlat2, st.maxlon2, st.midlat, st.midlon, attribution.size() != 0 ? attribution.c_str() : NULL, layermap, true, description.c_str(), !pg, attribute_descriptions, "tile-join", generator_options, strategies, st.maxzoom, 2.5, 1);
 
+	
 	if (outdb != NULL) {
 		mbtiles_write_metadata(outdb, m, true);
 	} else {
