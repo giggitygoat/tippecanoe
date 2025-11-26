@@ -856,6 +856,8 @@ struct tileset_reader {
 };
 
 struct tileset_reader *begin_reading(char *fname) {
+
+	
 	struct tileset_reader *r = new tileset_reader(fname);
 
 	// The reason this prefetches is so the tileset_reader queue can be
@@ -1089,62 +1091,60 @@ void decode(struct tileset_reader *readers, std::map<std::string, layermap_entry
 	double minlon2 = INT_MAX;
 	double maxlon2 = INT_MIN;
 	
-	// Calculate total tiles from all readers in the chain
 	double tiles_processed = 0.0;
-	double total_tiles_double = (double) total_tiles;
-	print_double(total_tiles_double);
-	while (readers != NULL && !readers->all_done()) {
+    double total_tiles_double = (double) total_tiles;
+
+    // Progress reporting configuration
+    double last_reported_progress = -5.0; // Start negative to ensure 0-2% range triggers a report
+    double report_threshold = 2.0;        // Only report if progress jumps by at least 2%
+
+    while (readers != NULL && !readers->all_done()) {
+        
+        std::pair<zxy, std::string> current = readers->current();
+
+        if (current.first.z >= minzoom && current.first.z <= maxzoom) {
+            zxy tile = current.first;
+            if (tasks.count(tile) == 0) {
+                tasks.insert(std::pair<zxy, std::vector<std::string>>(tile, std::vector<std::string>()));
+            }
+            auto f = tasks.find(tile);
+            f->second.push_back(current.second);
+        }
+
+        readers->advance();
+
+        tileset_reader *r = readers;
+        readers = readers->next;
+        r->next = NULL;
+
+        if (readers == NULL || readers->zoom != current.first.z || readers->x != current.first.x || readers->y != current.first.y) {
+            if (tasks.size() > 100 * CPUS) {
+                dispatch_tasks(tasks, layermaps, outdb, outdir, header, mapping, db, exclude, include, ifmatched, keep_layers, remove_layers, filter, readers, &minlat, &minlon, &maxlat, &maxlon, &minlon2, &maxlon2);
+                tasks.clear();
+            }
+        }
 		
-		std::pair<zxy, std::string> current = readers->current();
+        struct tileset_reader **rr;
+        for (rr = &readers; *rr != NULL; rr = &((*rr)->next)) {
+            if (*r < **rr) {
+                break;
+            }
+        }
 
-		if (current.first.z >= minzoom && current.first.z <= maxzoom) {
-			zxy tile = current.first;
-			if (tasks.count(tile) == 0) {
-				tasks.insert(std::pair<zxy, std::vector<std::string>>(tile, std::vector<std::string>()));
-			}
-			auto f = tasks.find(tile);
-			f->second.push_back(current.second);
-		}
+        r->next = *rr;
+        *rr = r;
 
-		// Advance the tileset_reader that we just added as a task.
-		// The reason this prefetches is so the tileset_reader queue can be
-		// priority-ordered, so the one with the next relevant tile
-		// is first in line.
-		readers->advance();
+        // --- Improved Progress Reporting ---
+        tiles_processed += 1.0;
+        double current_progress = (tiles_processed / total_tiles_double) * 100.0;
 
-		// pull the tileset_reader off the front of the queue for reordering
-		tileset_reader *r = readers;
-		readers = readers->next;
-		r->next = NULL;
-
-		// Is the next tileset_reader on the tileset_reader queue looking at a different tile?
-		// Then this tile is done and we can safely run the output queue.
-
-		if (readers == NULL || readers->zoom != current.first.z || readers->x != current.first.x || readers->y != current.first.y) {
-			if (tasks.size() > 100 * CPUS) {
-				dispatch_tasks(tasks, layermaps, outdb, outdir, header, mapping, db, exclude, include, ifmatched, keep_layers, remove_layers, filter, readers, &minlat, &minlon, &maxlat, &maxlon, &minlon2, &maxlon2);
-				tasks.clear();
-			}
-		}
-
-		// put the tileset_reader back onto the queue,
-		// in whatever sequence its next tile calls for
-
-		struct tileset_reader **rr;
-		for (rr = &readers; *rr != NULL; rr = &((*rr)->next)) {
-			if (*r < **rr) {
-				break;
-			}
-		}
-
-		r->next = *rr;
-		*rr = r;
-		double progress = std::min((tiles_processed / total_tiles_double) * 100.0, 100.0);
-		if(fmod(tiles_processed, 100.0) == 0 || progress == 100.0) {
-			report_progress(progress);
-		}
-		tiles_processed += 1.0;
-	}
+        // Report if we crossed the threshold OR if we are at the very end (to ensure 100% is shown)
+        if ((current_progress - last_reported_progress) >= report_threshold || tiles_processed >= total_tiles_double) {
+            double output = std::min(current_progress, 100.0);
+            report_progress(output);
+            last_reported_progress = output;
+        }
+    }
 
 	dispatch_tasks(tasks, layermaps, outdb, outdir, header, mapping, db, exclude, include, ifmatched, keep_layers, remove_layers, filter, readers, &minlat, &minlon, &maxlat, &maxlon, &minlon2, &maxlon2);
 
@@ -1372,7 +1372,7 @@ int tile_join_main(int argc, char **argv) {
 	std::set<std::string> remove_layers = {};
 
 	std::string set_name, set_description, set_attribution;
-
+	
 	struct option long_options[] = {
 		{"output", required_argument, 0, 'o'},
 		{"output-to-directory", required_argument, 0, 'e'},
@@ -1429,7 +1429,7 @@ int tile_join_main(int argc, char **argv) {
 	int i;
 
 	optind = 1; // reset for safety on multiple calls
-
+	
 	std::string commandline = format_commandline(argc, argv);
 
 	int option_index = 0;
@@ -1554,6 +1554,7 @@ int tile_join_main(int argc, char **argv) {
 			if (read_file.is_open()) {
 				std::string sa;
 				filearg = 1;
+				
 				while (getline(read_file, sa)) {
 					char *c = const_cast<char *>(sa.c_str());
 					tileset_reader *r = begin_reading(c);
@@ -1626,7 +1627,7 @@ int tile_join_main(int argc, char **argv) {
 		fprintf(stderr, "%s: buffer cannot be less than 0\n", argv[0]);
 		throw parseError(EXIT_ARGS, "Buffer cannot be less than 0");
 	}
-
+	
 	
 
 	if (out_mbtiles != NULL) {
@@ -1637,12 +1638,13 @@ int tile_join_main(int argc, char **argv) {
 				check_pmtiles(out_mbtiles, argv, false);
 			}
 		}
-
 		outdb = mbtiles_open(out_mbtiles, argv, 1);  // Use 1 instead of 0 to allow existing tables
 	}
 	if (out_dir != NULL) {
 		check_dir(out_dir, argv, force, false);
 	}
+
+	
 
 	struct stats st;
 	st.minzoom = st.minlat = st.minlon = st.minlat2 = st.minlon2 = INT_MAX;
@@ -1654,6 +1656,7 @@ int tile_join_main(int argc, char **argv) {
 	std::string name;
 	unsigned int total_tiles = 0;
 	if (filearg == 0) {
+		
 		std::string sources = "Reading from sources: " + std::to_string(argc);
 		for (i = optind; i < argc; i++) {
 			tileset_reader *r = begin_reading(argv[i]);

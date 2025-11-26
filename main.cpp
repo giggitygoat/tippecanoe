@@ -3815,7 +3815,6 @@ int main(int argc, char **argv) {
 				check_pmtiles(out_mbtiles, argv, forcetable);
 			}
 		}
-
 		outdb = mbtiles_open(out_mbtiles, argv, forcetable);
 	}
 	if (out_dir != NULL) {

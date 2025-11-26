@@ -29,7 +29,7 @@ size_t max_tilestats_values = 100;
 
 sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 	sqlite3 *outdb;
-
+	
 	if (sqlite3_open(dbname, &outdb) != SQLITE_OK) {
 		fprintf(stderr, "%s: %s: %s\n", argv[0], dbname, sqlite3_errmsg(outdb));
 		throw parseError(EXIT_OPEN);
@@ -48,6 +48,7 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 		fprintf(stderr, "%s: async: %s\n", argv[0], err);
 		throw parseError(EXIT_SQLITE);
 	}
+	
 	if (sqlite3_exec(outdb, "CREATE TABLE metadata (name text, value text);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: Tileset \"%s\" already exists. You can use --force if you want to delete the old tileset.\n", argv[0], dbname);
 		fprintf(stderr, "%s: %s\n", argv[0], err);
@@ -61,20 +62,23 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 			throw parseError(EXIT_EXISTS);
 		}
 	}
-
+	
 	// "map" maps z/x/y coordinates to a content hash
 	if (sqlite3_exec(outdb, "CREATE TABLE map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id TEXT);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create map table: %s\n", argv[0], err);
+		
 		if (!forcetable) {
 			throw parseError(EXIT_EXISTS);
 		}
 	}
+	
 	if (sqlite3_exec(outdb, "CREATE UNIQUE INDEX map_index ON map (zoom_level, tile_column, tile_row);", NULL, NULL, &err) != SQLITE_OK) {
 		fprintf(stderr, "%s: create map index: %s\n", argv[0], err);
 		if (!forcetable) {
 			throw parseError(EXIT_EXISTS);
 		}
 	}
+	
 
 	// "images" maps a content hash to tile contents, per zoom level
 	if (sqlite3_exec(outdb, "CREATE TABLE images (zoom_level integer, tile_data blob, tile_id text);", NULL, NULL, &err) != SQLITE_OK) {
@@ -89,6 +93,7 @@ sqlite3 *mbtiles_open(char *dbname, char **argv, int forcetable) {
 			throw parseError(EXIT_EXISTS);
 		}
 	}
+	
 
 	// "tiles" is a view that retrieves content from "images"
 	// via the content hash looked up from "map".
